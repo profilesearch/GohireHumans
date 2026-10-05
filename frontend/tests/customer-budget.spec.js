@@ -48,7 +48,7 @@ for (const unavailable of [false, true]) {
       const params = new URLSearchParams(redirect.split('?')[1]);
       expect(params.get('draft_budget')).toBe(amount || null);
       const description = params.get('draft_description');
-      if (enteredBudget.trim()) expect(description).toContain(`Budget preference (review before publishing):\n${enteredBudget.trim()}`);
+      if (enteredBudget.trim()) expect(description).toContain(`Budget preference:\n${enteredBudget.trim()}`);
       else expect(description).not.toContain('Budget preference');
       const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ghh_guided_task_draft')));
       if (unavailable) expect(stored).toBeNull();
