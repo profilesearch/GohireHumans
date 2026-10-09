@@ -252,7 +252,7 @@
   </main>
   <div id="toasts" class="toast-container" role="status" aria-live="polite"></div>
   <script src="/config.js"></script>
-  <script src="/product-clips.js" defer></script>
+  <script src="/product-demos.js" defer></script>
   <script>
 // ============================================================
 // GoHireHumans SPA — Two-Sided Marketplace
@@ -1503,7 +1503,7 @@ async function renderLanding() {
                 <li><h3>Approve or revise</h3><p>Review the result against the agreed scope and use the configured payment flow.</p></li>
               </ol>
             </div>
-            <figure class="ghh-clip" data-clip="hire"></figure>
+            <div class="ghh-demo" data-demo="hire"></div>
             <div class="lp-trust-inline">
               <p><strong>Payment:</strong> Workers receive the listed payout. Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</p>
               <a href="/trust-safety.html" onclick="trackEvent('first_order_trust_safety_click',{source:'homepage_how_module'})">Read Trust &amp; Safety →</a>
@@ -1547,7 +1547,7 @@ async function renderLanding() {
       </div>
       ${publicFooter()}
     </div>`;
-  window.initProductClips?.();
+  window.initProductDemos?.();
 
   // Fetch only the live inventory needed for the three-card preview.
   let liveServices = [];

@@ -1,0 +1,125 @@
+/* Product demos are page-native, not scaled videos. Components are scoped and
+   self-contained: public pages intentionally do not load app.css. */
+.ghh-demo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: var(--space-12);
+  margin: var(--space-12) 0 var(--space-4);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  text-align: left;
+}
+.ghh-demo * { box-sizing: border-box; }
+.ghh-demo-copy, .ghh-demo-window { min-width: 0; }
+.ghh-demo-words { display: grid; }
+.ghh-demo-say { grid-area: 1 / 1; }
+.ghh-demo [data-typing]::after { content: ''; display: inline-block; width: 1px; height: 1.1em; margin-left: 1px; vertical-align: -.2em; background: currentColor; }
+.ghh-demo .ghh-demo-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+  margin: 0 0 var(--space-4);
+}
+.ghh-demo .ghh-demo-heading {
+  font: 500 clamp(2.5rem, 3.8vw, 3.75rem) / 1.02 var(--font-display);
+  letter-spacing: var(--tracking-display);
+  margin: 0;
+  max-width: 10em;
+  text-wrap: balance;
+}
+.ghh-demo .ghh-demo-sub {
+  font-size: var(--text-md);
+  line-height: 1.55;
+  margin: var(--space-5) 0 0;
+  max-width: 25em;
+  color: var(--color-text-body);
+}
+.ghh-demo-stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-8); font-size: 12px; }
+.ghh-demo-track { height: 3px; background: var(--color-divider); margin-top: var(--space-2); overflow: hidden; }
+.ghh-demo-track i { display: block; height: 100%; background: var(--color-accent); transform-origin: left; }
+.ghh-demo-window { width: 100%; max-width: 600px; justify-self: end; }
+.ghh-demo-panel { border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface-2); overflow: hidden; }
+.ghh-demo-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--color-border); font-size: 12px; color: var(--color-text-muted); }
+.ghh-demo-bar > span:first-child { font: 600 20px / 1 var(--font-display); color: var(--color-text); }
+.ghh-demo-dot { color: var(--color-accent); }
+.ghh-demo-stage { display: grid; padding: var(--space-5); }
+.ghh-demo-scene { grid-area: 1 / 1; min-width: 0; pointer-events: none; }
+.ghh-demo-card { min-height: 375px; }
+.ghh-demo .page-title { font: 500 25px / 1.15 var(--font-display); letter-spacing: var(--tracking-heading); margin: 0 0 var(--space-3); }
+.ghh-demo .ghh-demo-card p { font: 400 13px / 1.55 var(--font-body); color: var(--color-text-muted); margin: 0 0 var(--space-4); }
+.ghh-demo .ghh-demo-eyebrow, .ghh-demo .job-card-cat { font: 600 12px / 1.4 var(--font-body); letter-spacing: .06em; color: var(--color-accent); margin-bottom: var(--space-2); }
+.ghh-demo .form-group { margin: var(--space-4) 0; min-width: 0; }
+.ghh-demo .label { font: 500 12px / 1.5 var(--font-body); margin-bottom: var(--space-2); }
+.ghh-demo .input, .ghh-demo .textarea { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg); padding: var(--space-3); font: 400 13px / 1.5 var(--font-body); color: var(--color-text); overflow-wrap: anywhere; box-shadow: none; }
+.ghh-demo .input { min-height: 42px; }
+.ghh-demo .textarea { min-height: 112px; }
+.ghh-demo .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.ghh-demo .form-row .form-group { margin-top: 0; }
+.ghh-demo .btn { display: inline-flex; align-items: center; justify-content: center; padding: 10px 13px; min-height: 40px; height: auto; border: 1px solid var(--color-primary); border-radius: var(--radius-sm); font: 500 12px / 1.35 var(--font-body); white-space: normal; text-align: center; transition: none; box-shadow: none; cursor: default; }
+.ghh-demo .btn-primary { color: var(--color-primary-text); background: var(--color-primary); }
+.ghh-demo .btn-secondary { color: var(--color-text); background: transparent; border-color: var(--color-border); }
+.ghh-demo .modal { position: static; display: block; padding: 0; width: auto; max-width: none; min-height: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; transform: none; }
+.ghh-demo .modal-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-4); padding: 0; border: 0; }
+.ghh-demo .safety-notice { display: block; padding: var(--space-3); background: var(--color-surface-sunken); border: 1px solid var(--color-divider); border-radius: var(--radius-sm); font-size: 13px; margin-bottom: var(--space-4); }
+.ghh-demo .safety-notice p { font-size: 12px; margin: var(--space-1) 0 0; }
+.ghh-demo .applicant-card { padding: var(--space-3) 0; border-top: 1px solid var(--color-divider); background: transparent; border-radius: 0; margin: 0; }
+.ghh-demo .applicant { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); }
+.ghh-demo .avatar-md { width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--color-surface-sunken); display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.ghh-demo .applicant-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: 13px; margin-bottom: var(--space-2); }
+.ghh-demo .ghh-demo-card .applicant-message { margin: 0; font-size: 12px; }
+.ghh-demo .badge { display: inline-flex; align-items: center; padding: 3px 6px; font: 500 12px / 1.3 var(--font-body); border-radius: var(--radius-sm); }
+.ghh-demo .badge-reserved { color: var(--color-text-muted); background: var(--color-surface-sunken); }
+.ghh-demo .badge-submitted { color: var(--color-info); background: var(--color-info-subtle); }
+.ghh-demo .badge-completed, .ghh-demo .badge-open { color: var(--color-success); background: var(--color-success-subtle); }
+.ghh-demo .fee-breakdown { font-size: 13px; margin: var(--space-5) 0; }
+.ghh-demo .fee-breakdown--boxed { padding: var(--space-2) var(--space-3); background: var(--color-surface-sunken); border-radius: var(--radius-sm); }
+.ghh-demo .fee-breakdown > div { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--color-border); }
+.ghh-demo .fee-breakdown > div:first-child { border: 0; }
+.ghh-demo .fee-breakdown span:last-child { white-space: nowrap; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ghh-demo .fee-breakdown-total { font-weight: 600; }
+.ghh-demo .toast { position: static; display: block; padding: var(--space-3); margin-top: var(--space-4); min-width: 0; width: auto; max-width: none; font: 500 12px / 1.5 var(--font-body); border: 1px solid var(--color-success); border-radius: var(--radius-sm); box-shadow: none; animation: none; }
+.ghh-demo .toast-success { color: var(--color-success); background: var(--color-success-subtle); }
+.ghh-demo .detail-meta { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; margin-bottom: var(--space-5); }
+.ghh-demo .sub-card { padding: var(--space-4); border: 1px solid var(--color-border); background: var(--color-bg); font-size: 13px; }
+.ghh-demo .sub-card p { margin: var(--space-2) 0 0; }
+.ghh-demo-ready { min-height: 35px; margin: var(--space-4) 0; }
+.ghh-demo .job-card { background: var(--color-bg); border: 1px solid var(--color-divider); border-radius: var(--radius-sm); padding: var(--space-4); margin-top: var(--space-5); box-shadow: none; }
+.ghh-demo .job-card-title { font: 600 17px / 1.3 var(--font-body); margin: 0 0 var(--space-3); }
+.ghh-demo .job-card-meta { font-size: 12px; color: var(--color-text-muted); }
+.ghh-demo .task-card-skills { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.ghh-demo .skill-tag { background: var(--color-surface-sunken); padding: 2px 6px; font-size: 12px; border-radius: var(--radius-sm); }
+.ghh-demo-job-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); border-top: 1px solid var(--color-divider); padding-top: var(--space-4); }
+.ghh-demo .job-budget { font: 500 23px / 1.2 var(--font-display); margin-right: auto; }
+.ghh-demo .notif-item { position: relative; padding: var(--space-4); border-top: 1px solid var(--color-divider); font-size: 13px; background: transparent; }
+.ghh-demo .notif-item.unread { border: 1px solid var(--color-success); background: var(--color-success-subtle); margin-bottom: var(--space-4); }
+.ghh-demo .notif-item.unread::before { display: none; }
+.ghh-demo .notif-item-title { display: block; font-size: 13px; font-weight: 600; margin-bottom: var(--space-2); }
+.ghh-demo .ghh-demo-card .notif-item-body { font-size: 13px; margin: 0; color: var(--color-text-body); }
+.ghh-demo .notif-item-time { color: var(--color-text-muted); font-size: 12px; margin-top: var(--space-2); }
+.ghh-demo-caption { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-top: var(--space-2); font-size: 12px; color: var(--color-text-muted); }
+.ghh-demo .ghh-demo-toggle { appearance: none; color: var(--color-text); background: transparent; border: 0; font: 500 13px / 1.5 var(--font-body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 10px 8px; min-height: 44px; min-width: 44px; }
+.ghh-demo .ghh-demo-toggle[hidden] { display: none; }
+.ghh-demo-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.ghh-demo-description { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (max-width: 900px) {
+  .ghh-demo { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); margin-top: var(--space-8); }
+  .ghh-demo-window { max-width: none; }
+  .ghh-demo .ghh-demo-heading { font-size: clamp(2.5rem, 8vw, 3.5rem); max-width: 13em; }
+  .ghh-demo .ghh-demo-sub { font-size: 15px; margin-top: var(--space-3); }
+  .ghh-demo-stepper { margin-top: var(--space-5); }
+}
+@media (max-width: 480px) {
+  .ghh-demo { gap: var(--space-5); }
+  .ghh-demo-stage { padding: var(--space-4); }
+  .ghh-demo-bar { padding: var(--space-3) var(--space-4); }
+  .ghh-demo-card { min-height: 410px; }
+  .ghh-demo .page-title { font-size: 23px; }
+  .ghh-demo .applicant { grid-template-columns: 28px minmax(0, 1fr); gap: var(--space-2); }
+  .ghh-demo .applicant > .btn { grid-column: 2; justify-self: start; padding: 7px 12px; min-height: 32px; }
+  .ghh-demo .avatar-md { width: 28px; height: 28px; }
+  .ghh-demo .fee-breakdown { font-size: 12px; }
+  .ghh-demo .modal-actions { gap: var(--space-2); }
+}

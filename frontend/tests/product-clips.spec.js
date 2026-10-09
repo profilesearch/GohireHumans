@@ -1,8 +1,31 @@
 const { test, expect } = require('@playwright/test');
 
-// Product clips: muted loops on the homepage, How it works and the earn page.
+// Legacy player logic only: explicit synthetic figures, not public placements.
 // All non-local requests are blocked, so no analytics or fonts leave the machine.
 const V = 'v2';
+// Public placements now use demos. Mount legacy clip figures only in this test
+// page's DOM; a mutation observer remounts the fixture after an actual SPA render.
+// Assertions below still exercise the unchanged player, including disposal.
+async function mountClipFixture(page, path) {
+  await page.goto(path);
+  await page.evaluate(() => {
+    function mount() {
+      document.querySelectorAll('.ghh-demo[data-demo]').forEach(demo => {
+        const fig = document.createElement('figure');
+        fig.className = 'ghh-clip';
+        fig.setAttribute('data-clip', demo.getAttribute('data-demo'));
+        demo.replaceWith(fig);
+      });
+      if (window.initProductClips) window.initProductClips();
+    }
+    mount();
+    new MutationObserver(records => {
+      if (records.some(r => Array.from(r.addedNodes).some(n => n.nodeType === 1 && (n.matches('.ghh-demo') || n.querySelector('.ghh-demo'))))) mount();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.addScriptTag({ url: '/product-clips.js' });
+}
+
 let errors;
 let media;
 test.beforeEach(async ({ page }) => {
@@ -38,8 +61,8 @@ const PAGES = [
 ];
 
 for (const [path, clips] of PAGES) {
-  test(`clips render with poster, description and controls on ${path}`, async ({ page }) => {
-    await page.goto(path);
+  test(`synthetic clips render with poster, description and controls on ${path}`, async ({ page }) => {
+    await mountClipFixture(page, path);
     const figs = page.locator('figure.ghh-clip');
     await expect(figs).toHaveCount(clips.length);
     for (let i = 0; i < clips.length; i++) {
@@ -64,12 +87,12 @@ for (const [path, clips] of PAGES) {
 }
 
 test('earn clip copy says the payout follows buyer approval', async ({ page }) => {
-  await page.goto('/earn/get-paid-for-human-tasks.html');
+  await mountClipFixture(page, '/earn/get-paid-for-human-tasks.html');
   await expect(page.locator('figure.ghh-clip[data-clip="earn"] figcaption')).toContainText('after the buyer approves it');
 });
 
 test('clip video loads only near the viewport, plays, and the button pauses it', async ({ page }) => {
-  await page.goto('/how-it-works.html');
+  await mountClipFixture(page, '/how-it-works.html');
   await page.waitForTimeout(500);
   const fig = page.locator('figure.ghh-clip[data-clip="hire"]');
   // Below the fold: no video element and no media request yet.
@@ -101,7 +124,7 @@ test('clip video loads only near the viewport, plays, and the button pauses it',
 
 test('reduced motion: clips never autoplay but can be started by the visitor', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/earn/get-paid-for-human-tasks.html');
+  await mountClipFixture(page, '/earn/get-paid-for-human-tasks.html');
   const fig = page.locator('figure.ghh-clip[data-clip="earn"]');
   await fig.scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
@@ -116,7 +139,7 @@ test('reduced motion: clips never autoplay but can be started by the visitor', a
 });
 
 test('turning on reduced motion while a clip plays pauses it; turning it off resumes', async ({ page }) => {
-  await page.goto('/earn/get-paid-for-human-tasks.html');
+  await mountClipFixture(page, '/earn/get-paid-for-human-tasks.html');
   const fig = page.locator('figure.ghh-clip[data-clip="earn"]');
   await fig.scrollIntoViewIfNeeded();
   const video = fig.locator('video');
@@ -128,7 +151,7 @@ test('turning on reduced motion while a clip plays pauses it; turning it off res
 });
 
 test('homepage clip is disposed on SPA navigation and recreated once on return', async ({ page }) => {
-  await page.goto('/');
+  await mountClipFixture(page, '/');
   const fig = page.locator('figure.ghh-clip[data-clip="hire"]');
   await fig.scrollIntoViewIfNeeded();
   await advancing(fig.locator('video'));
@@ -157,7 +180,7 @@ test('no view event when playback fails', async ({ page }) => {
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.play = function () { return Promise.reject(new DOMException('blocked', 'NotAllowedError')); };
   });
-  await page.goto('/how-it-works.html');
+  await mountClipFixture(page, '/how-it-works.html');
   const fig = page.locator('figure.ghh-clip[data-clip="hire"]');
   await fig.scrollIntoViewIfNeeded();
   await expect(fig.locator('video')).toHaveCount(1);
@@ -167,7 +190,7 @@ test('no view event when playback fails', async ({ page }) => {
 });
 
 test('unknown clip names are ignored', async ({ page }) => {
-  await page.goto('/how-it-works.html');
+  await mountClipFixture(page, '/how-it-works.html');
   await page.evaluate(() => {
     const f = document.createElement('figure');
     f.className = 'ghh-clip';
