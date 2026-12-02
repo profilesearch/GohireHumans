@@ -311,6 +311,49 @@ test.describe('GoHireHumans public/browser regression suite', () => {
     expect(returningEvents.map(event => event.name)).not.toContain('signup_completed');
   });
 
+  test('email auth sends a completed signup once for a new account and never for a login or a failure', async ({ page }) => {
+    await setupDeterministicLocalPage(page);
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    const eventsFor = async (mode, fails = false) => page.evaluate(async ([authMode, apiFails]) => {
+      const events = [];
+      window.gtag = (...args) => events.push(args);
+      window.api = async path => {
+        if (path !== (authMode === 'login' ? '/auth/login' : '/auth/register')) throw new Error(`Unexpected API path: ${path}`);
+        if (apiFails) throw new Error('Email already registered');
+        return { id: 711, email: 'email-auth@example.test', name: 'Email Auth User', token: 'email-auth-test-token' };
+      };
+      window.saveSession = () => {};
+      window.toast = () => {};
+      window.toastError = () => {};
+      window.navigate = () => {};
+      const form = document.createElement('form');
+      form.innerHTML = '<input name="email" value="email-auth@example.test"><input name="password" value="not-a-real-password"><button type="submit">Go</button>';
+      await handleAuth({ preventDefault() {}, target: form }, authMode);
+      return events
+        .filter(args => args[0] === 'event')
+        .map(args => ({ name: args[1], params: args[2] }));
+    }, [mode, fails]);
+    const count = (events, name) => events.filter(event => event.name === name).length;
+
+    const registered = await eventsFor('register');
+    expect(count(registered, 'signup_completed')).toBe(1);
+    expect(count(registered, 'sign_up')).toBe(1);
+    expect(registered.find(event => event.name === 'sign_up')?.params).toMatchObject({ method: 'email' });
+    expect(count(registered, 'login')).toBe(0);
+
+    const signedIn = await eventsFor('login');
+    expect(count(signedIn, 'login')).toBe(1);
+    expect(signedIn.find(event => event.name === 'login')?.params).toMatchObject({ method: 'email' });
+    expect(count(signedIn, 'sign_up')).toBe(0);
+    expect(count(signedIn, 'signup_completed')).toBe(0);
+
+    const failed = await eventsFor('register', true);
+    expect(count(failed, 'signup_failed')).toBe(1);
+    expect(count(failed, 'sign_up')).toBe(0);
+    expect(count(failed, 'signup_completed')).toBe(0);
+  });
+
   test('application submission failure stays visible and retryable', async ({ page }) => {
     await setupDeterministicLocalPage(page);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
