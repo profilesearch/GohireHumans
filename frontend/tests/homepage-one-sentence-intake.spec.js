@@ -139,6 +139,34 @@ test('mobile 390x844 shows the full-width draft button next to the textarea with
   expect(Math.abs(button.width - field.width)).toBeLessThan(2);
 });
 
+test('phone: tapping Describe your task leaves the question, box and draft button above an on-screen keyboard', async ({ page }) => {
+  // The browser does not draw a keyboard, so check where things land: all three must sit below the sticky
+  // header and above the bottom 300px a phone keyboard covers. Recorded case: since the one-sentence card
+  // (2026-10-06) the box landed at 431-551px of a 640-664px screen and 1 of 21 phone visitors typed.
+  for (const size of [{ width: 390, height: 664 }, { width: 360, height: 640 }]) {
+    await page.setViewportSize(size);
+    await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
+    await page.getByRole('button', { name: 'Describe your task', exact: true }).click();
+    await expect(page.locator('#guided-task-need')).toBeFocused();
+    await expect.poll(async () => page.evaluate(() => {
+      const nav = document.querySelector('.lp-nav').getBoundingClientRect().bottom;
+      const card = document.getElementById('guided-task-intake');
+      const parts = [card.querySelector('label[for=guided-task-need]'), card.querySelector('#guided-task-need'),
+        [...card.querySelectorAll('button')].find(b => b.innerText.trim() === 'Build my draft')];
+      return parts.every(el => { const r = el.getBoundingClientRect(); return r.top >= nav && r.bottom <= innerHeight - 300; });
+    }), { timeout: 3000 }).toBe(true);
+  }
+});
+
+test('desktop: Describe your task focuses the box beside it without moving the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.getByRole('button', { name: 'Describe your task', exact: true }).click();
+  await expect(page.locator('#guided-task-need')).toBeFocused();
+  await page.waitForTimeout(700);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
 test('explicit start-blank route is still available', async ({ page }) => {
   await page.evaluate(() => startTaskDraft('', 'intake_regression_blank'));
   await expect(page).toHaveURL(/#\/login\?redirect=post-job$/);
