@@ -1417,7 +1417,7 @@ async function renderLanding() {
               <h1 class="lp-hero-title">Some work still needs a person.</h1>
               <p class="lp-hero-short">Post a task or choose a service for research, QA, phone calls, local checks, data cleanup, and creative work. Hire a person whose judgment you can check before you pay.</p>
               <div class="lp-hero-ctas lp-hero-ctas-left">
-                <button class="btn btn-primary btn-lg" onclick="trackEvent('homepage_describe_task_primary_click', { source: 'homepage_hero' });trackEvent('first_order_trust_describe_task_click', { source: 'homepage_hero' });markGuidedTaskIntakeStart('hero_describe_task_cta');document.getElementById('guided-task-need')?.focus();document.getElementById('guided-task-intake')?.scrollIntoView({behavior:'smooth', block:'nearest'});">Describe your task</button>
+                <button class="btn btn-primary btn-lg" onclick="trackEvent('homepage_describe_task_primary_click', { source: 'homepage_hero' });trackEvent('first_order_trust_describe_task_click', { source: 'homepage_hero' });markGuidedTaskIntakeStart('hero_describe_task_cta');const t=document.getElementById('guided-task-need');t?.focus();t?.labels[0].scrollIntoView({block:innerWidth<901?'start':'nearest'});">Describe your task</button>
                 <button class="btn btn-secondary btn-lg" onclick="trackEvent('browse_humans_cta_click', { source: 'homepage_hero_secondary' });navigate('#/services')">Browse services</button>
               </div>
               <dl class="pub-hero-facts">
@@ -1434,7 +1434,7 @@ async function renderLanding() {
                 </div>
                 <div class="lp-guided-fields">
                   <div class="form-group lp-guided-field-wide">
-                    <label class="label" for="guided-task-need">What do you need done?</label>
+                    <label class="label" for="guided-task-need" style="scroll-margin-top:5rem">What do you need done?</label>
                     <textarea class="textarea" id="guided-task-need" rows="3" onfocus="markGuidedTaskIntakeStart('what_needs_to_be_done')" oninput="handleGuidedTaskNeedInput(this)" aria-describedby="guided-task-error" aria-invalid="false" placeholder="Example: test my landing-page signup flow"></textarea>
                     <div id="guided-task-error" class="form-error" role="alert" hidden></div>
                   </div>
