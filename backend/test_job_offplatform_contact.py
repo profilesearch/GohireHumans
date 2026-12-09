@@ -71,6 +71,16 @@ class JobContactCheckerTests(unittest.TestCase):
             "hit me up on Signal",
             "contact me via email",
             "message me through Instagram",
+            "text me on Viber",
+            "ping us over KakaoTalk",
+            "find me on my Snapchat",
+            "pm me on Facebook",
+            "msg me via gmail",
+            "Whats App: +1 555 010 2233",
+            "weixin id: abc123",
+            "viber @examplehandle",
+            "my telegram id is examplehandle.",
+            "Reach me here: name [at] example [dot] com today",
             SCAM_DESCRIPTION,
         ):
             with self.subTest(text=text):
@@ -97,6 +107,19 @@ class JobContactCheckerTests(unittest.TestCase):
             "Contact me at any time through GoHireHumans",
             "Message me on the platform if anything is unclear",
             "I will review within 24 hours",
+            # Prose around @ and dots is not an address.
+            "Meet @ 5pm. Bring a laptop",
+            "5 widgets @ 20. Deliver by Friday",
+            # Social accounts are the subject of social-media work.
+            "Post three reels on Instagram @acmebrand this week",
+            "Follow our Instagram: @acmebrand and report broken links",
+            "My Instagram is @acmebrand and needs a new bio",
+            # Data and community tasks that mention account fields.
+            "Each order line id must be unique in the sheet",
+            "Discord username cleanup task for a 400-row export",
+            "Verify each Telegram username in the sheet",
+            "My Discord is growing fast and needs a second moderator",
+            "Subject line: @mention test for the newsletter tool",
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.api.check_offplatform_contact(text), (True, None))
@@ -174,6 +197,11 @@ class JobContactRouteTests(unittest.TestCase):
         self.assert_rejected(self.post(description=SCAM_DESCRIPTION))
         self.assertEqual(self.read_rows("SELECT id FROM jobs"), expected_jobs)
         self.assertEqual(self.read_rows("SELECT user_id,type,link FROM notifications"), expected_notices)
+        # The block is counted (who and which rule) without storing the text.
+        self.assertEqual(
+            self.read_rows("SELECT user_id,entity_type,entity_id,details FROM audit_log "
+                           "WHERE action='job_rejected_offplatform_contact'"),
+            [(1, "user", 1, json.dumps({"rule": "email", "route": "create"}))])
 
     def test_posts_accept_legitimate_phone_and_messaging_app_tasks(self):
         for description in (PHONE_TASK, TELEGRAM_TASK):
@@ -194,6 +222,33 @@ class JobContactRouteTests(unittest.TestCase):
         self.assert_rejected(self.request("PUT", path, {"description": description + " TG: @examplehandle"}),
                              "Job update rejected")
         self.assertEqual(self.read_rows("SELECT description FROM jobs WHERE id=?", [job["id"]]), [(description,)])
+        self.assertEqual(
+            self.read_rows("SELECT details FROM audit_log WHERE action='job_rejected_offplatform_contact'"),
+            [(json.dumps({"rule": "handle", "route": "update"}),)])
+
+    def test_accepted_posts_leave_no_rejection_audit_row(self):
+        status, body = self.post(description=PHONE_TASK)
+        self.assertEqual(status, 201, body)
+        self.assertEqual(
+            self.read_rows("SELECT COUNT(*) FROM audit_log WHERE action='job_rejected_offplatform_contact'"),
+            [(0,)])
+
+    def test_checker_stays_fast_on_hostile_input(self):
+        import time
+        hostile = (
+            "a" * 60000,
+            "a@" + "a" * 60000,
+            "a@" + "a." * 30000,
+            ("a" * 64 + " @ ") * 900,
+            "a [at] " + "b [dot] " * 7000,
+            "telegram: " + "a." * 30000 + "!",
+            "x@" + "a-" * 30000,
+        )
+        for text in hostile:
+            with self.subTest(prefix=text[:20]):
+                started = time.perf_counter()
+                self.api.offplatform_contact_rule(text)
+                self.assertLess(time.perf_counter() - started, 2.0)
 
     def test_create_and_update_scan_title_location_and_skills(self):
         status, job = self.post()

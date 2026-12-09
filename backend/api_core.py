@@ -3537,39 +3537,72 @@ OFFPLATFORM_CONTACT_MESSAGE = (
     "Keep contact on GoHireHumans. Remove email addresses and messaging-app contact details "
     "(Telegram, WhatsApp and similar); workers reach you through their application."
 )
-_CONTACT_APPS = r"telegram|tg|whatsapp|wechat|skype|discord|signal|instagram|insta|messenger"
+# Messaging apps whose handle in a job post is a way to reach the poster. Social
+# networks (Instagram, X, ...) are left out here: "Instagram @brand" names the work.
+_CONTACT_APPS = (r"telegram|tg|whats\s?app|watsapp|wechat|weixin|skype|discord|signal|viber|"
+                 r"kakao(?:talk)?|snapchat")
+_CONTACT_CHANNELS = (rf"{_CONTACT_APPS}|line|instagram|insta|ig|messenger|facebook|fb|twitter|"
+                     r"linkedin|tiktok|e-?mail|gmail")
 _CONTACT_DOMAIN_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-_CONTACT_DOT = r"\s*(?:\.|\[\s*dot\s*\]|\(\s*dot\s*\))\s*"
+# A literal dot takes no spaces ("@ 5pm. Bring" is prose); a bracketed dot may.
+_CONTACT_DOT = r"(?:\.|\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\))\s*)"
 _CONTACT_HANDLE = r"[\w-]+(?:\.[\w-]+)*(?:#[0-9]+)?"
-_OFFPLATFORM_CONTACT_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
-    # Email, including spaced and bracketed forms of @ and the domain dots.
-    r"(?<![\w.%+@-])[a-z0-9_%+-][a-z0-9_.%+-]{0,63}"
-    r"\s*(?:@|\[\s*at\s*\]|\(\s*at\s*\))\s*"
-    rf"{_CONTACT_DOMAIN_LABEL}(?:{_CONTACT_DOT}{_CONTACT_DOMAIN_LABEL}){{0,20}}"
-    rf"{_CONTACT_DOT}[a-z]{{2,63}}(?![\w-])",
+# A bare word after an app label counts as a handle only when nothing but
+# punctuation follows it ("Telegram: bot developer needed" is a job title).
+_CONTACT_HANDLE_END = r"(?=[ \t]*(?:[.!?,;…\r\n\"')\]]|\Z))"
+_OFFPLATFORM_CONTACT_PATTERNS = tuple((rule, re.compile(pattern, re.IGNORECASE)) for rule, pattern in (
+    # Email, including spaced or bracketed @ and bracketed dots.
+    ("email", r"(?<![\w.%+@-])[a-z0-9_%+-][a-z0-9_.%+-]{0,63}"
+              r"\s*(?:@|\[\s*at\s*\]|\(\s*at\s*\))\s*"
+              rf"{_CONTACT_DOMAIN_LABEL}(?:{_CONTACT_DOT}{_CONTACT_DOMAIN_LABEL}){{0,20}}"
+              rf"{_CONTACT_DOT}[a-z]{{2,63}}(?![\w-])"),
     # Dedicated contact links, not arbitrary links or mentions of app names.
-    r"(?<![\w.-])(?:www\.)?(?:t\.me|telegram\.me|wa\.me|(?:chat|api)\.whatsapp\.com|"
-    r"discord\.gg|m\.me|line\.me|signal\.me)/[\w+?#%-]",
-    # An explicit handle marker, even if the job continues on the same line.
-    rf"\b(?:{_CONTACT_APPS}|line)\b[ \t]*:?[ \t]*@{_CONTACT_HANDLE}",
-    r"\bwhatsapp\b(?:[ \t]+number[ \t]+is\b)?[ \t]*:?[ \t]*\+\d",
-    r"\bskype[ \t]*:[ \t]*live:[\w.-]+",
-    # Explicit account labels are stronger signals than a bare app label.
-    rf"\b(?:{_CONTACT_APPS}|line)[ \t]+(?:id|username|handle)\b[ \t]*:?[ \t]*@?{_CONTACT_HANDLE}",
-    rf"\bmy[ \t]+(?:{_CONTACT_APPS}|line)[ \t]+is[ \t]+@?{_CONTACT_HANDLE}",
-    # A bare label followed by prose (e.g. 'Telegram: bot developer') is not a handle.
-    rf"\b(?:{_CONTACT_APPS})[ \t]*:[ \t]*{_CONTACT_HANDLE}(?=[ \t]*(?:[.!?,;…\r\n\"')\]]|\Z))",
-    rf"\b(?:contact|message|dm|add|reach|hit)\s+(?:me|us)(?:\s+up)?\s+"
-    rf"(?:on|via|through)\s+(?:{_CONTACT_APPS}|line|email)\b",
+    ("link", r"(?<![\w.-])(?:www\.)?(?:t\.me|telegram\.me|wa\.me|(?:chat|api)\.whatsapp\.com|"
+             r"discord\.gg|m\.me|line\.me|signal\.me)/[\w+?#%-]"),
+    # An explicit @handle, phone number or account id after a messaging-app label.
+    ("handle", rf"\b(?:{_CONTACT_APPS})\b[ \t]*:?[ \t]*@{_CONTACT_HANDLE}"),
+    ("handle", r"\bwhats\s?app\b(?:[ \t]+number[ \t]+is\b)?[ \t]*:?[ \t]*\+\d"),
+    ("handle", r"\bskype[ \t]*:[ \t]*live:[\w.-]+"),
+    ("handle", rf"\b(?:(?:{_CONTACT_APPS})[ \t]+(?:id|username|handle)|line[ \t]+id)[ \t]*:[ \t]*@?{_CONTACT_HANDLE}"),
+    ("handle", rf"\b(?:{_CONTACT_APPS})[ \t]+(?:id|username|handle)[ \t]+(?:is[ \t]+)?{_CONTACT_HANDLE}{_CONTACT_HANDLE_END}"),
+    ("handle", rf"\bmy[ \t]+(?:{_CONTACT_APPS})[ \t]+is[ \t]+{_CONTACT_HANDLE}{_CONTACT_HANDLE_END}"),
+    ("handle", rf"\b(?:{_CONTACT_APPS})[ \t]*:[ \t]*{_CONTACT_HANDLE}{_CONTACT_HANDLE_END}"),
+    # "message me on WhatsApp": an invitation to leave the platform.
+    ("phrase", r"\b(?:contact|message|msg|text|dm|pm|ping|add|reach|find|hit|email)\s+(?:me|us)(?:\s+up)?\s+"
+               rf"(?:on|via|through|over)\s+(?:my\s+)?(?:{_CONTACT_CHANNELS})\b"),
 ))
 _CONTACT_ZERO_WIDTH = str.maketrans('', '', '\u200b\u200c\u200d\ufeff')
 
 
+def offplatform_contact_rule(text):
+    """Name of the first off-platform contact rule the text trips, or None."""
+    raw = text if isinstance(text, str) else str(text or '')
+    normalized = unicodedata.normalize('NFKC', raw).translate(_CONTACT_ZERO_WIDTH)
+    for rule, pattern in _OFFPLATFORM_CONTACT_PATTERNS:
+        if pattern.search(normalized):
+            return rule
+    return None
+
+
 def check_offplatform_contact(text):
-    normalized = unicodedata.normalize('NFKC', text or '').translate(_CONTACT_ZERO_WIDTH)
-    if any(pattern.search(normalized) for pattern in _OFFPLATFORM_CONTACT_PATTERNS):
+    if offplatform_contact_rule(text):
         return False, OFFPLATFORM_CONTACT_MESSAGE
     return True, None
+
+
+def reject_job_for_offplatform_contact(db, user, text, route, prefix):
+    """Send the 422 for a job post/edit carrying contact details; True when sent.
+
+    The audit row records who was stopped and which rule fired (never the
+    text), so blocked scams and wrongly blocked employers can both be counted.
+    """
+    rule = offplatform_contact_rule(text)
+    if not rule:
+        return False
+    audit(db, user['id'], "job_rejected_offplatform_contact", "user", user['id'], {"rule": rule, "route": route})
+    db.commit()
+    error_response(f"{prefix}: {OFFPLATFORM_CONTACT_MESSAGE}", 422)
+    return True
 
 
 def is_safe_external_url(value):
@@ -12180,9 +12213,8 @@ def _handle_routes(db):
         safe, msg = check_payment_circumvention(job_safety_text)
         if not safe:
             return error_response(f"Job rejected: {msg}", 422)
-        safe, msg = check_offplatform_contact(job_safety_text)
-        if not safe:
-            return error_response(f"Job rejected: {msg}", 422)
+        if reject_job_for_offplatform_contact(db, user, job_safety_text, "create", "Job rejected"):
+            return
 
         location_type = body.get("location_type", "remote")
         if location_type not in ('remote', 'on_site', 'hybrid'):
@@ -12302,9 +12334,8 @@ def _handle_routes(db):
         safe, msg = check_payment_circumvention(update_safety_text)
         if not safe:
             return error_response(f"Job update rejected: {msg}", 422)
-        safe, msg = check_offplatform_contact(update_safety_text)
-        if not safe:
-            return error_response(f"Job update rejected: {msg}", 422)
+        if reject_job_for_offplatform_contact(db, user, update_safety_text, "update", "Job update rejected"):
+            return
 
         updates = []
         vals = []
