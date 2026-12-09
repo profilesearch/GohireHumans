@@ -29,6 +29,7 @@ import logging
 import urllib.error
 import urllib.parse
 import urllib.request
+import unicodedata
 try:
     import agentmail_transport
 except ModuleNotFoundError as exc:
@@ -3529,6 +3530,45 @@ def check_payment_circumvention(text):
     for pattern in PAYMENT_CIRCUMVENTION_PATTERNS:
         if re.search(pattern, text or "", re.IGNORECASE):
             return False, "Payment instructions must stay on-platform. Do not include direct payment links, wallet addresses, or off-platform payment instructions."
+    return True, None
+
+
+OFFPLATFORM_CONTACT_MESSAGE = (
+    "Keep contact on GoHireHumans. Remove email addresses and messaging-app contact details "
+    "(Telegram, WhatsApp and similar); workers reach you through their application."
+)
+_CONTACT_APPS = r"telegram|tg|whatsapp|wechat|skype|discord|signal|instagram|insta|messenger"
+_CONTACT_DOMAIN_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_CONTACT_DOT = r"\s*(?:\.|\[\s*dot\s*\]|\(\s*dot\s*\))\s*"
+_CONTACT_HANDLE = r"[\w-]+(?:\.[\w-]+)*(?:#[0-9]+)?"
+_OFFPLATFORM_CONTACT_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
+    # Email, including spaced and bracketed forms of @ and the domain dots.
+    r"(?<![\w.%+@-])[a-z0-9_%+-][a-z0-9_.%+-]{0,63}"
+    r"\s*(?:@|\[\s*at\s*\]|\(\s*at\s*\))\s*"
+    rf"{_CONTACT_DOMAIN_LABEL}(?:{_CONTACT_DOT}{_CONTACT_DOMAIN_LABEL}){{0,20}}"
+    rf"{_CONTACT_DOT}[a-z]{{2,63}}(?![\w-])",
+    # Dedicated contact links, not arbitrary links or mentions of app names.
+    r"(?<![\w.-])(?:www\.)?(?:t\.me|telegram\.me|wa\.me|(?:chat|api)\.whatsapp\.com|"
+    r"discord\.gg|m\.me|line\.me|signal\.me)/[\w+?#%-]",
+    # An explicit handle marker, even if the job continues on the same line.
+    rf"\b(?:{_CONTACT_APPS}|line)\b[ \t]*:?[ \t]*@{_CONTACT_HANDLE}",
+    r"\bwhatsapp\b(?:[ \t]+number[ \t]+is\b)?[ \t]*:?[ \t]*\+\d",
+    r"\bskype[ \t]*:[ \t]*live:[\w.-]+",
+    # Explicit account labels are stronger signals than a bare app label.
+    rf"\b(?:{_CONTACT_APPS}|line)[ \t]+(?:id|username|handle)\b[ \t]*:?[ \t]*@?{_CONTACT_HANDLE}",
+    rf"\bmy[ \t]+(?:{_CONTACT_APPS}|line)[ \t]+is[ \t]+@?{_CONTACT_HANDLE}",
+    # A bare label followed by prose (e.g. 'Telegram: bot developer') is not a handle.
+    rf"\b(?:{_CONTACT_APPS})[ \t]*:[ \t]*{_CONTACT_HANDLE}(?=[ \t]*(?:[.!?,;…\r\n\"')\]]|\Z))",
+    rf"\b(?:contact|message|dm|add|reach|hit)\s+(?:me|us)(?:\s+up)?\s+"
+    rf"(?:on|via|through)\s+(?:{_CONTACT_APPS}|line|email)\b",
+))
+_CONTACT_ZERO_WIDTH = str.maketrans('', '', '\u200b\u200c\u200d\ufeff')
+
+
+def check_offplatform_contact(text):
+    normalized = unicodedata.normalize('NFKC', text or '').translate(_CONTACT_ZERO_WIDTH)
+    if any(pattern.search(normalized) for pattern in _OFFPLATFORM_CONTACT_PATTERNS):
+        return False, OFFPLATFORM_CONTACT_MESSAGE
     return True, None
 
 
@@ -12140,6 +12180,9 @@ def _handle_routes(db):
         safe, msg = check_payment_circumvention(job_safety_text)
         if not safe:
             return error_response(f"Job rejected: {msg}", 422)
+        safe, msg = check_offplatform_contact(job_safety_text)
+        if not safe:
+            return error_response(f"Job rejected: {msg}", 422)
 
         location_type = body.get("location_type", "remote")
         if location_type not in ('remote', 'on_site', 'hybrid'):
@@ -12257,6 +12300,9 @@ def _handle_routes(db):
         if not safe:
             return error_response(f"Job update rejected: {msg}", 422)
         safe, msg = check_payment_circumvention(update_safety_text)
+        if not safe:
+            return error_response(f"Job update rejected: {msg}", 422)
+        safe, msg = check_offplatform_contact(update_safety_text)
         if not safe:
             return error_response(f"Job update rejected: {msg}", 422)
 
