@@ -87,3 +87,65 @@ test.describe('Crawlable paths without scripts', () => {
     await expect(page.locator('main')).toContainText('processing charge');
   });
 });
+
+for (const [path, entry, template, scope, proof] of [
+  [findHelp, 'find_help', 'local_verification', 'Opening hours', /call log/i],
+  [writeBrief, 'write_brief', 'ai_review', 'Three claims', /source link/i],
+]) {
+  test(`${entry}: only a scoped, timed draft counts, once and without personal data`, async ({ page }) => {
+    const writes = [];
+    page.on('request', r => { if (r.method() !== 'GET') writes.push(r.method()); });
+    await page.addInitScript(() => {
+      window.guideEvents = [];
+      window.gtag = (kind, ...args) => { if (kind === 'event') window.guideEvents.push(args); };
+    });
+    await page.goto(path + '?q=private-example');
+    const events = () => page.evaluate(() => window.guideEvents);
+    const cta = page.locator(`article a[href^="/#/post-job?template=${template}"]`);
+    const editor = page.getByText('Customize this example', { exact: true });
+    expect(await editor.count()).toBe(1);
+    await editor.click();
+    // The disclosure body spacing must not become padding on native controls.
+    expect(await page.locator('article select').evaluateAll(controls => controls.every(el => {
+      const style = getComputedStyle(el);
+      return parseFloat(style.paddingLeft) > 0 && style.paddingTop === style.paddingBottom;
+    }))).toBe(true);
+    await page.getByLabel('Scope', { exact: true }).selectOption({ label: scope });
+    expect(await events()).toEqual([]);
+    const timing = page.getByLabel('Deliver after hiring');
+    await timing.selectOption({ label: 'Within 48 hours' });
+    const preview = page.locator('article output');
+    await expect(preview).toContainText(proof);
+    await expect(preview).toContainText(/within 48 hours/i);
+    await timing.selectOption({ label: 'Within 72 hours' });
+    await expect(preview).toContainText(/within 72 hours/i);
+    const href = await cta.getAttribute('href');
+    const fields = new URLSearchParams(href.split('?')[1]);
+    expect(fields.get('draft_description')).toBe(await preview.innerText());
+    expect(fields.get('template')).toBe(template);
+    expect(href).not.toMatch(/private-example|utm_/);
+    expect(await events()).toEqual([['guide_draft_qualified', { guide_entry: entry, template }]]);
+    await cta.evaluate(link => link.addEventListener('click', e => e.preventDefault()));
+    await cta.click();
+    expect((await events()).slice(1)).toEqual([['post_task_cta_click', { guide_entry: entry, template }]]);
+    await timing.selectOption({ index: 0 });
+    await expect(cta).toHaveAttribute('href', `/#/post-job?template=${template}`);
+    await timing.selectOption({ label: 'Within 72 hours' });
+    expect((await events()).length).toBe(2);
+
+    // Exercise the actual hand-off with a local employer fixture; no sign-in or POST.
+    await page.addInitScript(() => {
+      window.GOHIREHUMANS_API_URL = '/__guide-api';
+      sessionStorage.setItem('ghh_token', 'guide-fixture-only');
+      localStorage.setItem('ghh_user', JSON.stringify({ id: 602, name: 'Guide tester', role: 'employer' }));
+    });
+    await page.route('**/config.js', r => r.fulfill({ contentType: 'application/javascript', body: '' }));
+    await page.route('**/__guide-api/**', r => r.fulfill({ json: { categories: ['phone_call', 'expert_review'] } }));
+    await page.goto(href);
+    const description = page.locator('textarea[name="description"]');
+    await expect(description).toBeEditable();
+    await expect(description).toHaveValue(fields.get('draft_description'));
+    await expect(page.locator('select[name="category"]')).toHaveValue(entry === 'find_help' ? 'phone_call' : 'expert_review');
+    expect(writes).toEqual([]);
+  });
+}
