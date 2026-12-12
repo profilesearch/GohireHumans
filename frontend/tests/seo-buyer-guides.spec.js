@@ -32,6 +32,26 @@ async function contextualLink(scope, path, label) {
 test.describe('Crawlable paths without scripts', () => {
   test.use({ javaScriptEnabled: false });
 
+  test('tester hub connects distinct testing scopes to a sample report and template', async ({ page }) => {
+    await openCanonical(page, testers);
+    const guide = page.locator('main .prose');
+    const scopes = [
+      ['/use-cases/hire-human-to-test-signup-flow.html', /signup flow/i],
+      ['/use-cases/hire-someone-to-test-my-website.html', /whole site/i],
+      ['/use-cases/website-qa-task.html', /QA task template/i],
+    ];
+    for (const [path, label] of scopes) await contextualLink(guide, path, label);
+    const samples = '/examples/sample-deliverables.html';
+    await contextualLink(guide, samples, /sample website QA report/i);
+    for (const [path] of scopes) {
+      await openCanonical(page, path);
+      await contextualLink(page.locator('main'), testers, /hire website testers/i);
+    }
+    await openCanonical(page, samples);
+    const example = page.locator('main .card').filter({ hasText: /sample website QA report/i });
+    await contextualLink(example, '/#/post-job?template=website_qa', /website QA/i);
+  });
+
   test('fee comparison sends readers to the buyer total on Pricing', async ({ page }) => {
     await openCanonical(page, feeGuide);
     await contextualLink(page.locator('article .prose'), '/pricing.html', /buyer total/i);
