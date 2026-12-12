@@ -3,7 +3,7 @@
   <title>GoHireHumans Blog</title>
   <link href="https://www.gohirehumans.com/blog/" />
   <link rel="self" href="https://www.gohirehumans.com/atom.xml" />
-  <updated>2026-11-08T00:00:00Z</updated>
+  <updated>2026-12-12T00:00:00Z</updated>
   <id>https://www.gohirehumans.com/blog/</id>
   <subtitle>Articles from GoHireHumans, a marketplace for small, scoped human work. Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</subtitle>
   <author><name>GoHireHumans Team</name></author>
@@ -38,7 +38,7 @@
     <title>How Freelance Platform Fees Work in 2026</title>
     <link href="https://www.gohirehumans.com/blog/freelancers-switching-lower-fee-platforms.html" />
     <id>https://www.gohirehumans.com/blog/freelancers-switching-lower-fee-platforms.html</id>
-    <updated>2026-10-13T00:00:00Z</updated>
+    <updated>2026-12-12T00:00:00Z</updated>
     <published>2026-03-17T00:00:00Z</published>
     <summary>Who pays what on Fiverr, Upwork, Freelancer.com, and GoHireHumans: freelancer fees, client fees, the math on $50K a year, and what to check before you switch.</summary>
     <author><name>GoHireHumans Team</name></author>
@@ -83,7 +83,7 @@
     <title>Best Payment Platforms for Freelancers (2026)</title>
     <link href="https://www.gohirehumans.com/blog/best-freelance-platforms-escrow.html" />
     <id>https://www.gohirehumans.com/blog/best-freelance-platforms-escrow.html</id>
-    <updated>2026-10-18T00:00:00Z</updated>
+    <updated>2026-12-12T00:00:00Z</updated>
     <published>2026-03-16T00:00:00Z</published>
     <summary>Compare PayPal, Stripe, Wise, and Payoneer fees for getting paid as a freelancer, and how Upwork, Fiverr, Freelancer.com, and GoHireHumans handle payment.</summary>
     <author><name>GoHireHumans Team</name></author>
@@ -137,7 +137,7 @@
     <title>API to Hire Humans for Real-World AI Tasks</title>
     <link href="https://www.gohirehumans.com/blog/how-to-find-human-workers-ai-tasks.html" />
     <id>https://www.gohirehumans.com/blog/how-to-find-human-workers-ai-tasks.html</id>
-    <updated>2026-10-14T00:00:00Z</updated>
+    <updated>2026-12-12T00:00:00Z</updated>
     <published>2026-03-16T00:00:00Z</published>
     <summary>Route tasks your AI agent can't do (phone calls, site inspections, deliveries, data checks) to human workers via REST API or MCP, with account-owner approval.</summary>
     <author><name>GoHireHumans Team</name></author>
@@ -200,7 +200,7 @@
     <title>Hire a Human for AI-Delegated Tasks</title>
     <link href="https://www.gohirehumans.com/blog/hire-human-for-ai-tasks.html" />
     <id>https://www.gohirehumans.com/blog/hire-human-for-ai-tasks.html</id>
-    <updated>2026-10-13T00:00:00Z</updated>
+    <updated>2026-12-12T00:00:00Z</updated>
     <published>2026-03-03T00:00:00Z</published>
     <summary>Why AI agents need human workers for verification, judgment, and real-world tasks, and how GoHireHumans routes that work within account-owner approved scopes.</summary>
     <author><name>GoHireHumans Team</name></author>
