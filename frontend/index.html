@@ -221,6 +221,7 @@
   <link rel="alternate" type="application/atom+xml" title="GoHireHumans Blog" href="/atom.xml">
   <link rel="stylesheet" href="/service-catalog.css?v=1">
   <link rel="stylesheet" href="/mobile-hardening.css?v=20260525-mobile-cachefix">
+<link rel="stylesheet" href="/guest-composer.css?v=1">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -260,6 +261,7 @@
   <script src="/service-catalog.js?v=1"></script>
   <script src="/product-clips.js" defer></script>
   <script src="/buyer-steps.js?v=1"></script>
+  <script src="/guest-composer.js?v=1"></script>
   <script>
 // ============================================================
 // GoHireHumans SPA — Two-Sided Marketplace
@@ -1000,16 +1002,9 @@ function handleGuidedTaskNeedInput(input) {
   } catch (_) {}
   if (shouldTrack) trackEvent('first_task_need_entered', { source: 'homepage_guided_task_intake', has_task: true });
 }
-function parseFixedUsdDraftBudget(budget) {
-  // Draft prefill only: never infer a fixed price from ranges, rates or prose.
-  const match = budget.match(/^(?:\$\s*|USD\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?:\s*USD)?$/i);
-  return match ? match[1].replace(/,/g, '') : '';
-}
 function createGuidedTaskDraft() {
-  const task = (document.getElementById('guided-task-need')?.value || '').trim();
-  const helper = (document.getElementById('guided-task-helper')?.value || '').trim();
-  const deliverable = (document.getElementById('guided-task-deliverable')?.value || '').trim();
-  const budget = (document.getElementById('guided-task-budget')?.value || '').trim();
+  const value = id => document.getElementById('guided-task-' + id).value.trim();
+  const task = value('need'), helper = value('helper'), deliverable = value('deliverable'), budget = value('budget');
   const hasMeaningfulDraft = Boolean(task || deliverable);
   if (!hasMeaningfulDraft) {
     setGuidedTaskIntakeError('Describe what you need done in one sentence.');
@@ -1018,52 +1013,29 @@ function createGuidedTaskDraft() {
     return;
   }
   setGuidedTaskIntakeError();
-  const description = [
-    task ? `What needs to be done:\n${task}` : '',
-    helper ? `Type of human or agent needed:\n${helper}` : '',
-    deliverable ? `Suggested deliverable/result:\n${deliverable}` : '',
-    budget ? `Budget preference (review before publishing):\n${budget}` : '',
-    'Please review this draft and edit the scope before publishing. Nothing is submitted until you post the listing.'
-  ].filter(Boolean).join('\n\n');
-  const params = new URLSearchParams();
-  if (task) params.set('draft_title', task.slice(0, 100));
-  if (description) params.set('draft_description', description);
-  if (helper) params.set('draft_skills', helper);
-  const numericBudget = parseFixedUsdDraftBudget(budget);
-  if (numericBudget) params.set('draft_budget', numericBudget);
-  try {
-    sessionStorage.setItem('ghh_guided_task_draft', JSON.stringify({
-      title: task.slice(0, 100),
-      description,
-      required_skills: helper,
-      budget_amount: numericBudget || '',
-      budget_type: 'fixed'
-    }));
-  } catch (_) {}
-  trackEvent('first_task_draft_completed', {
-    source: 'homepage_guided_task_intake',
-    has_task: Boolean(task),
-    has_helper: Boolean(helper),
-    has_deliverable: Boolean(deliverable),
-    has_budget: Boolean(budget)
-  });
-  trackEvent('guided_task_draft_created', {
-    source: 'homepage_guided_task_intake',
-    has_task: Boolean(task),
-    has_helper: Boolean(helper),
-    has_deliverable: Boolean(deliverable),
-    has_budget: Boolean(budget)
-  });
-  navigate('#/post-job' + (params.toString() ? '?' + params.toString() : ''));
+  const timing = value('timing');
+  guestComposer.preview({task, helper, deliverable, timing, budget});
+  const flags = { source: 'homepage_guided_task_intake', has_task: Boolean(task),
+    has_helper: Boolean(helper), has_deliverable: Boolean(deliverable), has_budget: Boolean(budget) };
+  trackEvent('first_task_draft_completed', flags);
+  trackEvent('guided_task_draft_created', flags);
 }
 function getStoredGuidedTaskDraft() {
   try {
     const raw = sessionStorage.getItem('ghh_guided_task_draft');
-    if (!raw) return {};
-    return JSON.parse(raw) || {};
+    const draft = JSON.parse(raw);
+    // Only legacy drafts may prefill a bare post route.
+    return draft && !('ref' in draft) ? draft : {};
   } catch (_) { return {}; }
 }
+const unavailableDraft = 'Draft expired or unavailable in this tab. Use the original tab or start a new task.';
+function draftForRoute(query) {
+  if (!query.has('draft_ref')) return getStoredGuidedTaskDraft();
+  return window.guestComposer?.resolve(query) || {};
+}
 function clearStoredGuidedTaskDraft() {
+  if (getPath() === '/post-job' && window.guestComposer?.unrelated(getQuery())) return;
+  window.guestComposer?.forget();
   try { sessionStorage.removeItem('ghh_guided_task_draft'); } catch (_) {}
 }
 function postServiceIntent(source = 'homepage_worker_agent_router') {
@@ -1164,6 +1136,9 @@ function renderPublicNav(activePage = '') {
     { label: 'Use Cases', href: '/use-cases/' },
     { label: 'FAQ', href: '/faq.html' },
   ];
+  const taskAction = isSignedIn()
+    ? `<a class="btn btn-primary btn-sm" href="#/post-job" onclick="trackEvent('post_task_cta_click',{source:'public_nav'})">Post a task</a>`
+    : `<a class="btn btn-primary btn-sm" href="#/?compose=1" onclick="trackEvent('post_task_cta_click',{source:'public_nav'});if(document.getElementById('guided-task-need')){event.preventDefault();focusGuestTask()}">Start a task</a>`;
   // Signed in: dashboard; signed out: Sign in.
   const accountAction = isSignedIn()
     ? `<a class="btn btn-ghost btn-sm" href="#/">Dashboard</a>`
@@ -1182,7 +1157,7 @@ function renderPublicNav(activePage = '') {
         </div>
         <div class="lp-nav-actions">
           ${accountAction}
-          <a class="btn btn-primary btn-sm" href="#/post-job" onclick="trackEvent('post_task_cta_click',{source:'public_nav'});event.preventDefault();navigate('#/post-job')">Post a task</a>
+          ${taskAction}
         </div>
         <button class="lp-hamburger" onclick="toggleMobileMenu()" aria-label="Menu" aria-controls="mobileMenu" aria-expanded="false">
           ${I.menu}
@@ -1198,7 +1173,7 @@ function renderPublicNav(activePage = '') {
         ${resourceLinks.map(l => `<a class="lp-mobile-link" href="${l.href}">${l.label}</a>`).join('')}
         <div style="padding:var(--space-3) var(--space-4);display:flex;gap:var(--space-2)">
           ${accountAction}
-          <a class="btn btn-primary btn-sm" href="#/post-job" onclick="trackEvent('post_task_cta_click',{source:'public_nav'});event.preventDefault();navigate('#/post-job')">Post a task</a>
+          ${taskAction}
         </div>
       </div>
     </div>`;
@@ -1435,62 +1410,74 @@ async function renderLanding() {
             <div class="lp-hero-copy">
               <div class="lp-hero-eyebrow">Help wanted</div>
               <h1 class="lp-hero-title">Some work still needs a person.</h1>
-              <p class="lp-hero-short">Post a task or choose a service for research, QA, phone calls, local checks, data cleanup, and creative work. Hire a person whose judgment you can check before you pay.</p>
+              <p class="lp-hero-short">Post a task or choose a service for research, QA, phone calls, local checks, data cleanup, and creative work. Check the quote first. You’re charged when you confirm the hire or order. Review delivery before you approve payment release.</p>
               <div class="lp-hero-ctas lp-hero-ctas-left">
-                <button class="btn btn-primary btn-lg" onclick="trackEvent('homepage_describe_task_primary_click', { source: 'homepage_hero' });trackEvent('first_order_trust_describe_task_click', { source: 'homepage_hero' });markGuidedTaskIntakeStart('hero_describe_task_cta');const t=document.getElementById('guided-task-need');t?.focus();t?.labels[0].scrollIntoView({block:innerWidth<901?'start':'nearest'});">Describe your task</button>
+                <button class="btn btn-primary btn-lg" onclick="trackEvent('homepage_describe_task_primary_click', { source: 'homepage_hero' });trackEvent('first_order_trust_describe_task_click', { source: 'homepage_hero' });markGuidedTaskIntakeStart('hero_describe_task_cta');focusGuestTask()">Describe your task</button>
                 <button class="btn btn-secondary btn-lg" onclick="trackEvent('browse_humans_cta_click', { source: 'homepage_hero_secondary' });navigate('#/services')">Browse services</button>
               </div>
+            </div>
+<div class="lp-hero-aside">
+  <div class="lp-guided-intake" id="guided-task-intake">
+    <div>
+      <h3>Build a task draft</h3>
+      <p>Describe it in one sentence. Preview without signing in. Posting is free and needs no card; nothing is published until you post.</p>
+    </div>
+    <div class="lp-guided-fields">
+      <div class="form-group lp-guided-field-wide">
+        <label class="label" for="guided-task-need" style="scroll-margin-top:5rem">What do you need done?</label>
+        <textarea class="textarea" id="guided-task-need" rows="3" onfocus="markGuidedTaskIntakeStart('what_needs_to_be_done')" oninput="handleGuidedTaskNeedInput(this)" aria-describedby="guided-task-error" aria-invalid="false" placeholder="Example: test my landing-page signup flow"></textarea>
+        <div id="guided-task-error" class="form-error" role="alert" hidden></div>
+      </div>
+      <button class="btn btn-primary lp-guided-field-wide" onclick="trackEvent('first_task_wizard_review_draft_click',{source:'homepage_guided_task_intake'});createGuidedTaskDraft()">Preview my draft</button>
+      <details class="lp-guided-field-wide lp-guided-optional">
+        <summary>Add details (optional)</summary>
+        <div class="lp-guided-fields">
+          <div class="form-group">
+            <label class="label" for="guided-task-helper">Who could help?</label>
+            <input class="input" id="guided-task-helper" onfocus="markGuidedTaskIntakeStart('human_or_agent_needed')" placeholder="Example: website tester">
+          </div>
+          <div class="form-group">
+            <label class="label" for="guided-task-deliverable">Desired result or evidence</label>
+            <input class="input" id="guided-task-deliverable" onfocus="markGuidedTaskIntakeStart('suggested_deliverable')" placeholder="Example: notes plus screenshots">
+          </div>
+          <div class="form-group">
+            <label class="label" for="guided-task-timing">Timing</label>
+            <input class="input" id="guided-task-timing" onfocus="markGuidedTaskIntakeStart('timing')" placeholder="Within 3 days of hire">
+          </div>
+          <div class="form-group">
+            <label class="label" for="guided-task-budget">Budget range or payout (USD)</label>
+            <input class="input" id="guided-task-budget" onfocus="markGuidedTaskIntakeStart('suggested_budget_range')" placeholder="Example: $20–$50 fixed">
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
               <dl class="pub-hero-facts">
                 <dt>Before anything is posted</dt><dd>Draft before publishing or paying</dd>
                 <dt>Worker payout</dt><dd>Workers receive the listed payout</dd>
                 <dt>Employer fee</dt><dd>Employer pays 1% platform fee + fixed 3% processing charge where configured</dd>
               </dl>
-            </div>
-            <div class="lp-hero-aside">
-              <div class="lp-guided-intake" id="guided-task-intake">
-                <div>
-                  <h3>Build a task draft</h3>
-                  <p>Describe it in one sentence. Posting is free and needs no card. Sign in or create a free account to review and post; nothing is published until you post.</p>
-                </div>
-                <div class="lp-guided-fields">
-                  <div class="form-group lp-guided-field-wide">
-                    <label class="label" for="guided-task-need" style="scroll-margin-top:5rem">What do you need done?</label>
-                    <textarea class="textarea" id="guided-task-need" rows="3" onfocus="markGuidedTaskIntakeStart('what_needs_to_be_done')" oninput="handleGuidedTaskNeedInput(this)" aria-describedby="guided-task-error" aria-invalid="false" placeholder="Example: test my landing-page signup flow"></textarea>
-                    <div id="guided-task-error" class="form-error" role="alert" hidden></div>
-                  </div>
-                  <button class="btn btn-primary lp-guided-field-wide" onclick="trackEvent('first_task_wizard_review_draft_click',{source:'homepage_guided_task_intake'});createGuidedTaskDraft()">Build my draft</button>
-                  <details class="lp-guided-field-wide lp-guided-optional">
-                    <summary>Add details (optional)</summary>
-                    <div class="lp-guided-fields">
-                      <div class="form-group">
-                        <label class="label" for="guided-task-helper">Who could help?</label>
-                        <input class="input" id="guided-task-helper" onfocus="markGuidedTaskIntakeStart('human_or_agent_needed')" placeholder="Example: website tester">
-                      </div>
-                      <div class="form-group">
-                        <label class="label" for="guided-task-deliverable">Desired result</label>
-                        <input class="input" id="guided-task-deliverable" onfocus="markGuidedTaskIntakeStart('suggested_deliverable')" placeholder="Example: notes plus screenshots">
-                      </div>
-                      <div class="form-group lp-guided-field-wide">
-                        <label class="label" for="guided-task-budget">Budget range</label>
-                        <input class="input" id="guided-task-budget" onfocus="markGuidedTaskIntakeStart('suggested_budget_range')" placeholder="Example: $20–$50 fixed">
-                      </div>
-                    </div>
-                  </details>
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 
         <section class="lp-compact-section" data-home-section="start" aria-labelledby="home-start-heading">
           <div class="lp-section-inner">
+            <aside class="task-example" aria-label="Illustrative website QA report">
+              <div><h2>Website signup · Illustrative example</h2>
+              <p><strong>Input:</strong> A signup URL and the steps to reach the dashboard.</p>
+              <p><strong>Output:</strong> “Signup worked, but the confirmation email didn’t explain what to do next.”</p>
+              <p><strong>Acceptance check:</strong> Notes cover each step, with screenshots of anything broken.</p></div>
+              <div><button class="btn btn-secondary" onclick="guestComposer.example()">Use this example</button>
+              <a href="/examples/sample-deliverables.html" onclick="trackEvent('homepage_sample_deliverables_click',{source:'homepage_start_resources'})">Sample deliverables</a></div>
+            </aside>
             <div class="section-head">
               <div class="lp-section-label">Start here</div>
               <h2 id="home-start-heading" class="lp-section-head">What do you need help with?</h2>
               <p class="lp-section-sub">Choose one route. You can review every draft before anything is posted or charged.</p>
             </div>
             <div class="lp-start-grid">
-              <button type="button" class="lp-start-card" onclick="trackEvent('homepage_high_intent_route_click',{route:'describe_task',source:'homepage_start'});markGuidedTaskIntakeStart('start_card');document.getElementById('guided-task-need')?.focus();document.getElementById('guided-task-intake')?.scrollIntoView({behavior:'smooth',block:'start'});">
+              <button type="button" class="lp-start-card" onclick="trackEvent('homepage_high_intent_route_click',{route:'describe_task',source:'homepage_start'});markGuidedTaskIntakeStart('start_card');focusGuestTask()">
                 <span>1</span><strong>Describe a task</strong><small>Turn an open-ended need into a reviewable job draft.</small>
               </button>
               <a class="lp-start-card" href="#/services" onclick="event.preventDefault();trackEvent('homepage_high_intent_route_click',{route:'services',source:'homepage_start'});navigate('#/services')">
@@ -1505,7 +1492,7 @@ async function renderLanding() {
             </div>
             <div class="lp-market-discovery lp-start-resources">
               <p><a href="/request-any-task.html" onclick="trackEvent('homepage_request_any_task_click',{source:'homepage_start_resources'})">Describe any task you need a human to do or check →</a> <a href="/ideas.html" onclick="trackEvent('homepage_task_ideas_click',{source:'homepage_start_resources'})">Browse task ideas →</a></p>
-              <p><a href="/examples/sample-deliverables.html" onclick="trackEvent('homepage_sample_deliverables_click',{source:'homepage_start_resources'})">Sample deliverables</a> · <a href="/proof-packs.html" onclick="trackEvent('homepage_proof_packs_click',{source:'homepage_start_resources'})">Proof-pack format</a></p>
+              <p><a href="/proof-packs.html" onclick="trackEvent('homepage_proof_packs_click',{source:'homepage_start_resources'})">Proof-pack format</a></p>
             </div>
           </div>
         </section>
@@ -1568,8 +1555,10 @@ async function renderLanding() {
       </div>
       ${publicFooter()}
     </div>`;
+  window.guestComposer?.mount();
   window.initProductClips?.();
 
+  if (getQuery().has('compose')) requestAnimationFrame(() => { if (isCurrent()) focusGuestTask(); });
   // Fetch only the live inventory needed for the three-card preview.
   let liveServices = [];
   try {
@@ -2628,8 +2617,9 @@ function renderAuth(mode) {
   const isPostJobRedirect = redirect === 'post-job' || redirect.startsWith('post-job?');
   // "Draft saved" only for a real draft (prefill or stored).
   const redirectQuery = new URLSearchParams(redirect.split('?')[1] || '');
-  const storedDraft = getStoredGuidedTaskDraft();
-  const hasSavedJobDraft = isPostJobRedirect && (
+  const storedDraft = draftForRoute(redirectQuery);
+  const missingDraft = isPostJobRedirect && redirectQuery.has('draft_ref') && !storedDraft.ref;
+  const hasSavedJobDraft = isPostJobRedirect && !missingDraft && (
     ['draft_title', 'draft_description', 'draft_skills', 'draft_budget', 'template'].some(k => (redirectQuery.get(k) || '').trim())
     || Boolean(String(storedDraft.title || '').trim() || String(storedDraft.description || '').trim()));
   const action = isLogin ? 'Sign in' : 'Join';
@@ -2642,7 +2632,7 @@ function renderAuth(mode) {
   let authTitle = isLogin ? 'Welcome back' : 'Join GoHireHumans';
   let authSubtitle = isLogin ? 'Sign in to your account' : 'Hire or offer your skills. It’s free to join.';
   if (hasSavedJobDraft) {
-    authTitle = 'Your job draft is saved';
+    authTitle = storedDraft.memoryOnly ? 'Continue with your draft' : 'Your job draft is saved';
     authSubtitle = 'Sign in or create a free account to review it. Nothing has been posted or charged.';
   } else if (isPostJobRedirect) {
     authTitle = `${action} to post a task`;
@@ -2660,6 +2650,7 @@ function renderAuth(mode) {
     authTitle = `${action} to list a service`;
     authSubtitle = 'Continue to your listing. Finish payout setup before buyers can order.';
   }
+  if (missingDraft) authSubtitle = unavailableDraft;
   document.getElementById('app').innerHTML = `
     <div class="auth2-page">
       <div class="auth2-wrap">
@@ -2859,6 +2850,7 @@ async function handleAuth(e, mode) {
 }
 
 function logout() {
+  window.guestComposer?.discardPrivate();
   api('/auth/logout', { method: 'POST' }).catch(() => {});
   clearSession();
   state.sidebarOpen = false;
@@ -3217,8 +3209,8 @@ async function renderPostJob() {
   if (!isCurrent()) return;
   const query = getQuery();
   const templateDraft = getTaskDraftTemplate(query.get('template')) || {};
-  const storedGuidedDraft = getStoredGuidedTaskDraft();
-  const draft = {
+  const storedGuidedDraft = draftForRoute(query);
+  const draft = query.has('draft_ref') ? storedGuidedDraft : {
     ...storedGuidedDraft,
     ...templateDraft,
     title: query.get('draft_title') || templateDraft.title || storedGuidedDraft.title,
@@ -3231,6 +3223,7 @@ async function renderPostJob() {
   appShell(`
     <div class="form-page">
       <h1 class="page-title">Post a Job</h1>
+      ${query.has('draft_ref') && !draft.ref ? `<p role="alert">${unavailableDraft}</p>` : ''}
       <p class="page-desc">Describe what you need done and receive applications from skilled workers. ${HOURLY_JOB_HIRING_ENABLED ? '' : 'Fixed-price jobs only for now; hourly hiring is not available. '}Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</p>
       <div class="safety-notice">
         <div class="safety-notice-icon">${I.shield}</div>
