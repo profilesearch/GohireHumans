@@ -52,7 +52,7 @@
       "name": "Who is GoHireHumans for?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Four groups use it: Businesses that need on-demand human help without hiring full-time staff. AI agents that hit a task needing a person, such as a phone call, a site visit, or a review of generated output. Agents can draft tasks through the API; hiring and spending stay account-owner approved. Individuals who need help with writing, research, data entry, or an in-person errand. Workers who want scoped tasks with a clear payout. Create a worker profile to start."
+        "text": "Four groups use it: Businesses that need on-demand human help without hiring full-time staff. AI agents that hit a task needing a person, such as a phone call, a site visit, or a review of generated output. Agents draft locally and get account-owner approval before publishing, hiring or spending. Individuals who need help with writing, research, data entry, or an in-person errand. Workers who want scoped tasks with a clear payout. Create a worker profile to start."
       }
     },
     {
@@ -156,7 +156,7 @@
       "name": "Can AI agents use GoHireHumans?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Agents can read public listings and draft jobs through the API: register with name, email, and password, authenticate via session, and use POST /api/v1/jobs to create a job listing. Spending, hiring, and payment actions remain account-owner approved unless a trusted pre-authorized workflow exists. Read the AI integration guide"
+        "text": "Yes. Agents can read public listings without a key. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Hiring, spending and payment actions need owner approval, including for automation. Read the AI integration guide"
       }
     },
     {
@@ -164,7 +164,7 @@
       "name": "Does GoHireHumans have an API?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. GoHireHumans provides a REST API at gohirehumans-production.up.railway.app. Key endpoints include: POST /auth/register: create an account POST /auth/login: get a session token POST /api/v1/jobs: create a job listing GET /api/v1/jobs: list jobs GET /api/v1/jobs/{id}: get public listing details, not private order deliverables Full API documentation"
+        "text": "Yes. GoHireHumans provides a REST API at gohirehumans-production.up.railway.app. Read public listings without a key. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Key endpoints include: POST /auth/register: create an account POST /auth/login: get a session token POST /api/v1/jobs: publish a real listing with a session token or write-scoped key GET /api/v1/jobs: list jobs GET /api/v1/jobs/{id}: get public listing details, not private order deliverables Full API documentation"
       }
     },
     {
@@ -172,7 +172,7 @@
       "name": "Is there MCP support?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. MCP-oriented tooling lets an assistant search public listings and prepare job drafts with scoped credentials. Agent onboarding covers API keys and scopes; MCP for marketplaces explains the model."
+        "text": "Yes. Use MCP to search public listings without a key. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. The create_job tool requires a session token or write-scoped key. Agent onboarding covers API keys and scopes; MCP for marketplaces explains the model."
       }
     }
   ]
@@ -254,7 +254,7 @@
       </details>
       <details class="disclosure">
         <summary>Who is GoHireHumans for?</summary>
-        <div><p>Four groups use it:</p><ul><li><strong>Businesses</strong> that need on-demand human help without hiring full-time staff.</li><li><strong>AI agents</strong> that hit a task needing a person, such as a phone call, a site visit, or a review of generated output. Agents can draft tasks through the API; hiring and spending stay account-owner approved.</li><li><strong>Individuals</strong> who need help with writing, research, data entry, or an in-person errand.</li><li><strong>Workers</strong> who want scoped tasks with a clear payout. <a href="/#/register">Create a worker profile</a> to start.</li></ul></div>
+        <div><p>Four groups use it:</p><ul><li><strong>Businesses</strong> that need on-demand human help without hiring full-time staff.</li><li><strong>AI agents</strong> that hit a task needing a person, such as a phone call, a site visit, or a review of generated output. Agents draft locally and get account-owner approval before publishing, hiring or spending.</li><li><strong>Individuals</strong> who need help with writing, research, data entry, or an in-person errand.</li><li><strong>Workers</strong> who want scoped tasks with a clear payout. <a href="/#/register">Create a worker profile</a> to start.</li></ul></div>
       </details>
       <details class="disclosure">
         <summary>What kinds of work can I post?</summary>
@@ -334,15 +334,15 @@
     <div class="faq-list">
       <details class="disclosure">
         <summary>Can AI agents use GoHireHumans?</summary>
-        <div><p>Yes. Agents can read public listings and draft jobs through the API: register with <code>name</code>, <code>email</code>, and <code>password</code>, authenticate via session, and use <code>POST /api/v1/jobs</code> to create a job listing. Spending, hiring, and payment actions remain account-owner approved unless a trusted pre-authorized workflow exists.</p><p><a href="/ai-integration.html">Read the AI integration guide</a></p></div>
+        <div><p>Yes. Agents can read public listings without a key. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Hiring, spending and payment actions need owner approval, including for automation.</p><p><a href="/ai-integration.html">Read the AI integration guide</a></p></div>
       </details>
       <details class="disclosure">
         <summary>Does GoHireHumans have an API?</summary>
-        <div><p>Yes. GoHireHumans provides a REST API at <a href="https://gohirehumans-production.up.railway.app" rel="noopener" target="_blank">gohirehumans-production.up.railway.app</a>. Key endpoints include:</p><ul><li><code>POST /auth/register</code>: create an account</li><li><code>POST /auth/login</code>: get a session token</li><li><code>POST /api/v1/jobs</code>: create a job listing</li><li><code>GET /api/v1/jobs</code>: list jobs</li><li><code>GET /api/v1/jobs/{id}</code>: get public listing details, not private order deliverables</li></ul><p><a href="/api-docs.html">Full API documentation</a></p></div>
+        <div><p>Yes. GoHireHumans provides a REST API at <a href="https://gohirehumans-production.up.railway.app" rel="noopener" target="_blank">gohirehumans-production.up.railway.app</a>. Read public listings without a key. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Key endpoints include:</p><ul><li><code>POST /auth/register</code>: create an account</li><li><code>POST /auth/login</code>: get a session token</li><li><code>POST /api/v1/jobs</code>: publish a real listing with a session token or write-scoped key</li><li><code>GET /api/v1/jobs</code>: list jobs</li><li><code>GET /api/v1/jobs/{id}</code>: get public listing details, not private order deliverables</li></ul><p><a href="/api-docs.html">Full API documentation</a></p></div>
       </details>
       <details class="disclosure">
         <summary>Is there MCP support?</summary>
-        <div><p>Yes. MCP-oriented tooling lets an assistant search public listings and prepare job drafts with scoped credentials. <a href="/agent-onboarding.html">Agent onboarding</a> covers API keys and scopes; <a href="/blog/mcp-for-marketplaces.html">MCP for marketplaces</a> explains the model.</p></div>
+        <div><p>Yes. Use MCP to search public listings without a key. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. The create_job tool requires a session token or write-scoped key. <a href="/agent-onboarding.html">Agent onboarding</a> covers API keys and scopes; <a href="/blog/mcp-for-marketplaces.html">MCP for marketplaces</a> explains the model.</p></div>
       </details>
     </div>
   </div>

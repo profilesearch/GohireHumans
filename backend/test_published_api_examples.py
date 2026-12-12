@@ -104,7 +104,7 @@ CENSUS_SUFFIXES = {".html", ".htm", ".txt", ".md", ".json", ".xml", ".yaml", ".y
 CONTEXT = 50
 REVIEWED_ROUTE_MENTIONS = {
     'agent-onboarding.html': [
-        'an exact category from GET /categories. This POST /jobs request publishes a real listing but does not cre',
+        "an exact category from GET /categories. This POST /jobs request may notify matching workers. The key's wr",
     ],
     'ai-integration.html': [
         'POST to /api/v1/jobs with complete task instructions. Write the descri',
@@ -129,12 +129,8 @@ REVIEWED_ROUTE_MENTIONS = {
         'ed listing endpoints: GET /me/services and GET /me/jobs return the caller’s own listings in every status,',
     ],
     'faq.html': [
-        ' password, authenticate via session, and use POST /api/v1/jobs to create a job listing. Spending, hiring, and pa',
         'GET /api/v1/jobs: list jobs',
-        'POST /api/v1/jobs: create a job listing',
-    ],
-    'how-it-works.html': [
-        'POST to /api/v1/jobs with the task details. This publishes a listing s',
+        'POST /api/v1/jobs: publish a real listing with a session token or w',
     ],
     'llms-full.txt': [
         '- `GET /api/v1/me/jobs`, `GET /api/v1/me/services`: your own listings.',
@@ -634,7 +630,9 @@ class PublishedJobExampleTests(unittest.TestCase):
                          f"{example.page} sends fields the jobs API ignores: {set(example.payload) - STORED_FIELDS}")
         status, body, row = self._replay(example)
         self.assertEqual(status, 201, f"{example.page}: {body}")
-        self.assertIsNotNone(row, f"{example.page}: job was not persisted: {body}")
+        if row is None:
+            self.fail(f"{example.page}: job was not persisted: {body}")
+        self.assertEqual(row["status"], "open")
         self.assert_persisted(example, row)
 
     def assert_persisted(self, example, row):
@@ -695,6 +693,7 @@ class PublishedJobExampleTests(unittest.TestCase):
                     db = api.get_db()
                     try:
                         found = db.execute("SELECT * FROM jobs WHERE id = ?", [job_id]).fetchone()
+                        self.assertEqual(db.execute("SELECT COUNT(*) FROM orders").fetchone()[0], 0)
                         row = dict(found) if found is not None else None
                     finally:
                         db.close()
