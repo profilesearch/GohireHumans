@@ -42,6 +42,13 @@ class AgentPublication(unittest.TestCase):
                        'does not create or fund an order'):
             self.assertIn(phrase, copy)
 
+    def test_portal_quick_start_link_lands_on_anonymous_command(self):
+        portal = source('agent-onboarding.html')
+        self.assertIn('href="#quick-start"', portal)
+        target = portal.split('id="quick-start"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('curl -X GET', target)
+        self.assertNotIn('curl -X POST', target)
+
     def test_standalone_descriptions(self):
         for name, kind in zip(GUIDES, ('WebPage', 'HowTo', 'TechArticle')):
             with self.subTest(name=name):
@@ -52,7 +59,7 @@ class AgentPublication(unittest.TestCase):
                 self.assert_warning(node['description'])
 
     def test_warning_precedes_each_post_not_just_in_hero(self):
-        for name, anchor in [('agent-onboarding.html', 'quick-start'), ('api-docs.html', 'tasks-create'),
+        for name, anchor in [('agent-onboarding.html', 'approved-writes'), ('api-docs.html', 'tasks-create'),
                              ('api-docs.html', 'example-full'), ('ai-integration.html', 'step-create-task'),
                              ('how-it-works.html', 'ai-task-matched')]:
             with self.subTest(name=name, anchor=anchor):

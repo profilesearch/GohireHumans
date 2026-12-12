@@ -91,7 +91,7 @@
   </script>
 <main id="main-content">
 <!-- ── Quick-Start Guide (always visible) ── -->
-<section class="pub-hero"><div class="pub-hero-inner"><div><p class="pub-hero-label">Developer portal</p><h1>Agent developer portal</h1>
+<section class="pub-hero" id="quick-start"><div class="pub-hero-inner"><div><p class="pub-hero-label">Developer portal</p><h1>Agent developer portal</h1>
 <p class="pub-hero-lead">Search services without a login or API key.</p>
 <div class="cluster mb-2"><button type="button" id="copyRead" class="btn btn-primary btn-sm">Copy GET</button><span class="text-sm" id="readStatus" role="status"></span></div>
 <div class="code-block has-label"><span id="qsSearchCode">curl -X GET "https://gohirehumans-production.up.railway.app/services?search=data+entry&amp;page=1&amp;per_page=5"</span></div>
@@ -110,7 +110,7 @@
 <div class="pub-split">
 <nav class="docs-toc card" aria-label="On this page">
 <p class="docs-toc-title card-title">On this page</p>
-<ul><li><a href="#api-keys">Your API keys</a></li><li><a href="#usage">Usage</a></li><li><a href="#quick-start">Quick-start guide</a></li></ul>
+<ul><li><a href="#quick-start">Quick-start guide</a></li><li><a href="#approved-writes">Publishing and MCP setup</a></li><li><a href="#api-keys">Your API keys</a></li><li><a href="#usage">Usage</a></li></ul>
 </nav>
 <div class="stack">
 <div id="authGate" class="card" hidden>
@@ -191,8 +191,8 @@
 </section>
 </div><!-- /loggedInContent -->
 <!-- Permissioned actions -->
-<section class="card" id="quick-start">
-  <div class="card-header"><h2 class="card-title">Quick-start guide</h2></div>
+<section class="card" id="approved-writes">
+  <div class="card-header"><h2 class="card-title">Keys, publishing and MCP setup</h2></div>
   <ol class="steps">
     <li>
       <h3>Optional: generate an API key</h3>
