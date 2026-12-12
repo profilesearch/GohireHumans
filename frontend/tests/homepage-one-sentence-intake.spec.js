@@ -391,3 +391,20 @@ test('an open signed-in post form expires its saved copy only once without destr
   await expect(page.locator('#job-title')).toHaveValue('Buyer edit');
   expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
 });
+
+test('signing out discards the private task before another person can recover it', async ({ page }) => {
+  const ref = await privatePreview(page);
+  await page.evaluate(() => saveSession('intake-test-only', { id: 501, name: 'Intake Tester', role: 'employer' }));
+  await page.goto('/#/services');
+  await expect(page.locator('.lp-nav-actions .btn-primary')).toHaveAttribute('href', '#/post-job');
+  await page.goto('/#/post-job?draft_ref=' + ref);
+  await expect(page.locator('#job-title')).toHaveValue('PrivateCanary');
+  await page.evaluate(() => {
+    const original = api;
+    api = (path, options) => path === '/auth/logout' ? Promise.resolve({}) : original(path, options);
+    logout();
+  });
+  await expect(page.locator('#guided-task-need')).toHaveValue('');
+  expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
+  await expect(page.getByRole('button', { name: 'Recover draft' })).toHaveCount(0);
+});

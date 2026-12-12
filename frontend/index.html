@@ -2880,6 +2880,7 @@ async function handleAuth(e, mode) {
 }
 
 function logout() {
+  window.guestComposer?.discardPrivate();
   api('/auth/logout', { method: 'POST' }).catch(() => {});
   clearSession();
   state.sidebarOpen = false;

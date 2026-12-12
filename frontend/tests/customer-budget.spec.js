@@ -48,8 +48,9 @@ for (const unavailable of [false, true]) {
       await expect(page.locator('.auth2-title')).toHaveText(unavailable ? 'Continue with your draft' : 'Your job draft is saved');
       const redirect = await page.evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('redirect'));
       expect(redirect).toMatch(/^post-job\?draft_ref=[a-f0-9]{32}$/);
-      if (enteredBudget.trim()) expect(description).toContain(`Budget preference (review before publishing):\n${enteredBudget.trim()}`);
+      if (enteredBudget.trim()) expect(description).toContain(`Budget preference:\n${enteredBudget.trim()}`);
       else expect(description).not.toContain('Budget preference');
+      expect(description).not.toContain('review before publishing');
       const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ghh_guided_task_draft')));
       if (unavailable) expect(stored).toBeNull();
       else expect(stored).toMatchObject({ description, budget_amount: amount, budget_type: 'fixed' });

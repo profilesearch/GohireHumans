@@ -128,7 +128,7 @@ window.guestComposer = (() => {
       helper && `Type of human or agent needed:\n${helper}`,
       deliverable && `Evidence:\n${deliverable}`,
       timing && `Timing:\n${timing}`,
-      budget && `Budget preference (review before publishing):\n${budget}`
+      budget && `Budget preference:\n${budget}`
     ].filter(Boolean).join('\n\n');
     const draft = save({ input, category: input.category, title: (task || deliverable).replace(/\s+/g, ' ').slice(0, 100),
       description, required_skills: helper, budget_amount: parseFixedUsdDraftBudget(budget), budget_type: 'fixed' });
@@ -190,5 +190,5 @@ window.guestComposer = (() => {
     const draft = read();
     return draft && (query.size !== 1 || draft.ref !== query.get('draft_ref'));
   }
-  return { preview, resolve, forget, mount, example, unrelated };
+  return { preview, resolve, forget, mount, example, unrelated, discardPrivate() { if (read()) clear(); } };
 })();
