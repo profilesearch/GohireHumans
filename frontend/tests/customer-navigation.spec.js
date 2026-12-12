@@ -15,6 +15,7 @@ test.beforeEach(async ({ page }) => {
     ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body><div id="app"></div><div id="toasts"></div></body></html>' })
     : route.abort());
   await page.goto('http://audit.invalid/');
+  await page.addScriptTag({ path: path.join(__dirname, '..', 'service-catalog.js') });
   await page.addScriptTag({ content: script });
   await page.evaluate(() => {
     window.calls = [];

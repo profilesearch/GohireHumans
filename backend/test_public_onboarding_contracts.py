@@ -314,6 +314,16 @@ class PublicOnboardingContracts(unittest.TestCase):
                     status, services = self.request(method, url.path, query=url.query)
                     self.assertEqual(status, 200, services)
                     self.assertIn('services', services)
+                    # Check the fields shown beside the command on a nonempty page too.
+                    with self.api.get_db() as db:
+                        db.execute("INSERT INTO worker_profiles(user_id,payout_method,payout_account_id) "
+                                   "VALUES (?,'stripe_connect_active','acct_fixture')", (owner['id'],))
+                        db.execute("INSERT INTO services(worker_id,title,description,category,price,status) "
+                                   "VALUES (?,'Data entry','Copy one sheet','data_entry',25,'active')", (owner['id'],))
+                    status, result = self.request(method, url.path, query=url.query)
+                    self.assertEqual(status, 200, result)
+                    self.assertIn(('Data entry', 'data_entry', 25), [
+                        (s['title'], s['category'], s['price']) for s in result['services']])
                     continue
                 self.assertEqual((method, url.path), ('POST', '/jobs'))
                 payload = json.loads(command[command.index('-d') + 1])

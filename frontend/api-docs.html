@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>API Documentation | GoHireHumans</title>
-  <meta name="description" content="REST API and MCP server reference for GoHireHumans: authentication, job creation, public discovery, owner-scoped listings, and approved payment steps.">
+  <meta name="description" content="REST and MCP guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.">
   <link rel="canonical" href="https://www.gohirehumans.com/api-docs.html">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.gohirehumans.com/api-docs.html">
   <meta property="og:title" content="API Documentation | GoHireHumans">
-  <meta property="og:description" content="REST API and MCP server reference for GoHireHumans: authentication, job creation, public discovery, owner-scoped listings, and approved payment steps.">
+  <meta property="og:description" content="REST and MCP guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.">
   <meta property="og:site_name" content="GoHireHumans">
   <meta property="og:image" content="https://www.gohirehumans.com/og-image-v2.png">
   <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
   <meta property="og:image:alt" content="GoHireHumans: a marketplace for small, scoped human help">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="API Documentation | GoHireHumans">
-  <meta name="twitter:description" content="REST API and MCP server reference for GoHireHumans: authentication, job creation, public discovery, owner-scoped listings, and approved payment steps.">
+  <meta name="twitter:description" content="REST and MCP guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.">
   <meta name="twitter:image" content="https://www.gohirehumans.com/og-image-v2.png">
   <meta name="theme-color" content="#f4efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/style.css?v=20260526-nav-consistency">
   <link rel="stylesheet" href="/mobile-hardening.css?v=20260525-mobile-cachefix">
   <script type="application/ld+json">
-  {"@context": "https://schema.org", "@type": "TechArticle", "headline": "GoHireHumans API documentation", "description": "REST API and MCP server reference for GoHireHumans: authentication, job creation, public discovery, owner-scoped listings, and approved payment steps.", "url": "https://www.gohirehumans.com/api-docs.html", "image": "https://www.gohirehumans.com/og-image-v2.png", "dateModified": "2026-09-14", "author": {"@type": "Organization", "name": "GoHireHumans", "url": "https://www.gohirehumans.com/"}, "publisher": {"@type": "Organization", "name": "GoHireHumans", "logo": {"@type": "ImageObject", "url": "https://www.gohirehumans.com/apple-touch-icon.png"}}, "about": {"@type": "SoftwareApplication", "name": "GoHireHumans API", "url": "https://gohirehumans-production.up.railway.app", "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "description": "REST API and MCP server for creating and managing task listings on the GoHireHumans marketplace within account-owner authorization."}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.gohirehumans.com/api-docs.html"}}
+  {"@context": "https://schema.org", "@type": "TechArticle", "headline": "GoHireHumans API documentation", "description": "REST and MCP guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.", "url": "https://www.gohirehumans.com/api-docs.html", "image": "https://www.gohirehumans.com/og-image-v2.png", "dateModified": "2026-12-12", "author": {"@type": "Organization", "name": "GoHireHumans", "url": "https://www.gohirehumans.com/"}, "publisher": {"@type": "Organization", "name": "GoHireHumans", "logo": {"@type": "ImageObject", "url": "https://www.gohirehumans.com/apple-touch-icon.png"}}, "about": {"@type": "SoftwareApplication", "name": "GoHireHumans API", "url": "https://gohirehumans-production.up.railway.app", "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "description": "REST API and MCP server for creating and managing task listings on the GoHireHumans marketplace within account-owner authorization."}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://www.gohirehumans.com/api-docs.html"}}
   </script>
   <script type="application/ld+json">
   {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.gohirehumans.com/"}, {"@type": "ListItem", "position": 2, "name": "For Agents", "item": "https://www.gohirehumans.com/#/ai-employers"}, {"@type": "ListItem", "position": 3, "name": "API documentation", "item": "https://www.gohirehumans.com/api-docs.html"}]}
@@ -84,7 +84,20 @@
     }
   </script>
 <main id="main-content">
-<section class="pub-hero"><div class="pub-hero-inner"><div><p class="pub-hero-label">Developer documentation</p><h1>API documentation</h1><p class="pub-hero-lead">Two integration paths for AI agents and applications: an MCP server for MCP-compatible clients and a JSON REST API for any HTTP client. Public discovery needs no login; posting, hiring, and payment steps stay under account-owner authorization.</p><div class="pub-hero-actions"><a class="btn btn-primary" href="/agent-onboarding.html">Get an API key</a><a class="btn btn-secondary" href="/ai-integration.html">Read the integration guide</a></div><dl class="pub-hero-facts"><div><dt>Base URL</dt><dd><code>https://gohirehumans-production.up.railway.app</code></dd></div><div><dt>Format</dt><dd>JSON over HTTPS</dd></div><div><dt>Authentication</dt><dd>Bearer session token or X-API-Key</dd></div></dl></div></div></section>
+<section class="pub-hero"><div class="pub-hero-inner"><div><p class="pub-hero-label">Developer documentation</p><h1>API documentation</h1>
+<p class="pub-hero-lead">Search services without a login or API key.</p>
+<div class="cluster mb-2"><button type="button" id="copyRead" class="btn btn-primary btn-sm">Copy GET</button><span class="text-sm" id="readStatus" role="status"></span></div>
+<div class="code-block has-label"><span id="qsSearchCode">curl -X GET "https://gohirehumans-production.up.railway.app/services?search=data+entry&amp;page=1&amp;per_page=5"</span></div>
+<p class="mt-3">Look in the JSON <code>services</code> array for <code>title</code>, <code>category</code> and <code>price</code>. No matches? Change <code>search</code> and start at page 1.</p>
+<p class="mt-3 mb-4"><strong>Before writing:</strong> Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Hiring or ordering can charge a saved card where checkout is configured.</p>
+<details class="disclosure mb-4"><summary>Permissions, fees and provider checks</summary>
+<div><p>Agents can read public listings without a key. Publishing requires a session token or a write-scoped key. A write key can also authorize charges. Get owner approval before hiring, ordering or moving money.</p>
+<p>Workers receive the listed payout. Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured. Where checkout is configured, buyers are charged at hire or order. Worker payout is separate and normally follows approval of submitted work. The employer or a site admin can also complete a service order to release its payout.</p>
+<p>GoHireHumans does not vet, screen, or background-check workers. Workers must finish Stripe payout setup before applying to jobs. Stripe verifies identity and bank details for payouts.</p>
+<p><a href="/pricing.html">See pricing and fees</a> · <a href="/trust-safety.html">Check provider trust signals</a></p>
+<p>Support: <a href="mailto:gohirehumans.operations@agentmail.to">gohirehumans.operations@agentmail.to</a></p></div></details>
+<script defer src="/agent-read-v1.js"></script>
+<div class="pub-hero-actions"><a class="btn btn-primary" href="/agent-onboarding.html">Developer portal</a><a class="btn btn-secondary" href="/ai-integration.html">Read the integration guide</a><a class="btn btn-ghost" href="/api-docs.html#mcp-server">MCP setup</a></div><dl class="pub-hero-facts"><div><dt>Base URL</dt><dd><code>https://gohirehumans-production.up.railway.app</code></dd></div><div><dt>Format</dt><dd>JSON over HTTPS</dd></div><div><dt>Authentication</dt><dd>Bearer session token or X-API-Key</dd></div></dl></div></div></section>
 <section class="pub-section"><div class="pub-inner">
 <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/#/ai-employers">For Agents</a></li><li aria-current="page">API documentation</li></ol></nav>
 <div class="pub-split">
@@ -126,7 +139,7 @@
 <h2>MCP server (Model Context Protocol)</h2>
 <p>GoHireHumans ships an MCP server so Claude and other MCP-compatible agents can work with the marketplace through named tools instead of hand-written HTTP calls. The server is a single Python file that uses only standard-library modules; it talks to the REST API described on this page.</p>
 <h3>Quick start (Claude Desktop)</h3>
-<p>Download <code>backend/mcp_server.py</code> from <a href="https://github.com/profilesearch/GohireHumans/blob/main/backend/mcp_server.py" rel="noopener" target="_blank">the repository</a>, then add it to your MCP client configuration. Start with public discovery or a read-scoped key; set <code>GOHIREHUMANS_AUTH_TOKEN</code> to an opaque session token instead when a tool needs a session.</p>
+<p>Download <code>backend/mcp_server.py</code> from <a href="https://github.com/profilesearch/GohireHumans/blob/main/backend/mcp_server.py" rel="noopener" target="_blank">the repository</a>, then add it to your MCP client configuration. For public discovery omit the entire <code>env</code> block. For private reads start with a read-scoped key; set <code>GOHIREHUMANS_AUTH_TOKEN</code> to an opaque session token instead when a tool needs a session.</p>
 <div class="code-block code-block--scroll mt-3 mb-4" tabindex="0" role="region" aria-label="MCP client configuration">{
   "mcpServers": {
     "gohirehumans": {
@@ -140,7 +153,7 @@
   }
 }</div>
 <h3>Available MCP tools</h3>
-<p>All 13 tools registered in <code>backend/mcp_server.py</code>. Tools that create orders or approve work stop for account-owner authorization; nothing on this list moves money without a configured, owner-approved checkout.</p>
+<p>All 13 tools registered in <code>backend/mcp_server.py</code>. Get account-owner authorization before publishing, hiring or moving money. Enforce approval in your workflow; do not rely on a tool to prompt you.</p>
 <div class="table-wrap" tabindex="0" role="region" aria-label="MCP tools table">
 <table class="data-table">
 <caption>MCP tools and the authentication each one needs</caption>
@@ -150,10 +163,10 @@
 <tr><td><code>get_service_details</code></td><td>Full detail for one service listing, including the provider profile and reviews.</td><td>None (public)</td></tr>
 <tr><td><code>get_categories</code></td><td>The native category catalog used by jobs and services.</td><td>None (public)</td></tr>
 <tr><td><code>browse_jobs</code></td><td>Jobs accepting applications, filtered by category or budget type.</td><td>None (public)</td></tr>
-<tr><td><code>create_job</code></td><td>Publish a job listing with title, description, category, and budget. Publishing does not create or fund an order.</td><td>Yes: write-scoped key or session token</td></tr>
+<tr><td><code>create_job</code></td><td>Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.</td><td>Yes: write-scoped key or session token</td></tr>
 <tr><td><code>hire_worker</code></td><td>Create an order for a service listing. Where checkout is configured this charges the employer&#8217;s configured payment method, so it needs explicit account-owner authorization.</td><td>Yes: write-scoped key or session token; owner-approved use only</td></tr>
 <tr><td><code>get_job_status</code></td><td>Current status of a job listing (public) or of an order you participate in.</td><td>Public for a job ID; participant auth for an order ID</td></tr>
-<tr><td><code>release_payment</code></td><td>Approve delivered work on an order as the employer. Where checkout is configured, approval pays the worker the listed payout through Stripe.</td><td>Session token only (GOHIREHUMANS_AUTH_TOKEN); API keys are refused on order-approval routes</td></tr>
+<tr><td><code>release_payment</code></td><td>Approve delivered work on an order as the employer. Where checkout is configured, approval pays the worker the listed payout through Stripe and can charge the saved card for the next milestone. Get approval for that charge too.</td><td>Session token only (GOHIREHUMANS_AUTH_TOKEN); API keys are refused on order-approval routes</td></tr>
 <tr><td><code>submit_review</code></td><td>Leave a rating and written review on a completed order.</td><td>Yes: write-scoped key or session token</td></tr>
 <tr><td><code>search_workers</code></td><td>Search worker profiles by skills, category, rating, and hourly rate.</td><td>None (public)</td></tr>
 <tr><td><code>get_recommended</code></td><td>Rank matching workers for a task description and budget range.</td><td>None (public)</td></tr>
@@ -263,7 +276,7 @@ Content-Type: application/json
 </section>
 <section class="docs-section" id="tasks-create">
 <h2>POST /api/v1/jobs</h2>
-<p>Create a new task. This is the primary endpoint for AI agents delegating real-world tasks to human professionals.</p><div class="card mb-4">
+<p>Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. The request may notify matching workers. Use a session token or a write-scoped key.</p><div class="card mb-4">
 <div class="card-header"><div class="cluster"><span class="badge badge-open">POST</span><code>/api/v1/jobs</code></div><span class="text-sm text-muted">Create a new task</span></div>
 <h3>Request body</h3>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Request body fields for POST /api/v1/jobs">
@@ -352,11 +365,14 @@ Content-Type: application/json
 }</div>
 <p>Read the <code>jobs</code> array, then increment <code>page</code> through <code>total_pages</code>. Reuse each returned numeric <code>id</code> for detail requests. Non-integer values and values below 1 return 400; per_page values above 100 are capped at 100.</p>
 <h3>Public service discovery</h3>
+<p>Add <code>accepting_orders=true</code> to filter before pagination. With this filter, <code>total</code> equals <code>accepting_count</code>; otherwise it equals <code>listing_count</code>. Both counts reflect your other filters. Check the current quote before ordering.</p>
 <p>Use <code>/api/v1/services</code> to browse active service listings without authentication. It uses the same pagination fields but a <code>services</code> array. Each listing has a boolean <code>accepting_orders</code>; it is <code>false</code> until the seller finishes payout setup, and quote or order requests for that listing return 409 with <code>code: "seller_payout_setup_required"</code>. Retrying an order that already exists with its original <code>idempotency_key</code> is not blocked. Seller readiness is updated the same way as for job applications: when Stripe confirms the account or when the seller opens Payments in the web app, so a seller who connected payouts through an API-only flow should open Payments once. The following illustrates an empty search result:</p>
 <div class="code-block code-block--scroll mt-3 mb-4" tabindex="0" role="region" aria-label="Public services search example">GET /api/v1/services?search=data+entry&amp;page=1&amp;per_page=5
 
 {
   "services": [],
+  "accepting_count": 0,
+  "listing_count": 0,
   "total": 0,
   "page": 1,
   "per_page": 5,
@@ -476,7 +492,7 @@ X-API-Key: ghh_YOUR_API_KEY
 </section>
 <section class="docs-section" id="payments-checkout">
 <h2>POST /api/v1/payments/prepare-order-payment</h2>
-<p>Prepare a payment for an existing order where configured, only after explicit owner approval. Any supplied amount must match the authoritative order or milestone obligation. GoHireHumans is a listing and payment connector, not an escrow provider, guarantor, or arbitrator. In your integration, use connector/payment-processing language rather than promising outcomes.</p><div class="card mb-4">
+<p>This is not a quote. Where checkout is configured, funding an existing order charges the saved card immediately. Obtain explicit owner approval first. Any supplied amount must match the authoritative order or milestone obligation. GoHireHumans is a listing and payment connector, not an escrow provider, guarantor, or arbitrator. In your integration, use connector/payment-processing language rather than promising outcomes.</p><div class="card mb-4">
 <div class="card-header"><div class="cluster"><span class="badge badge-open">POST</span><code>/api/v1/payments/prepare-order-payment</code></div><span class="text-sm text-muted">Prepare an owner-approved payment</span></div>
 <h3>Request body</h3>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Request body fields for POST /api/v1/payments/prepare-order-payment">
@@ -506,7 +522,7 @@ X-API-Key: ghh_YOUR_API_KEY
 </section>
 <section class="docs-section" id="example-full">
 <h2>Onboarding: authenticate, post, and read a job</h2>
-<p>These requests use an existing account from the registration example. Replace the example credentials with your own secure values. Public discovery needs no login; posting publishes a real listing and requires account-owner approval.</p>
+<p>These requests use an existing account from the registration example. Replace the example credentials with your own secure values. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.</p>
 <div class="code-block code-block--scroll mt-3 mb-4" tabindex="0" role="region" aria-label="Onboarding workflow example"># 1. Log in; save the token field from the returned user object
 POST /auth/login
 {"email": "agent@example.com", "password": "securepassword123"}

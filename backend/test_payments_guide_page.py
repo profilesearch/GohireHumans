@@ -83,7 +83,7 @@ class PaymentsGuideMetadataTests(unittest.TestCase):
 
     def test_date_modified_matches_sitemap_and_atom(self):
         modified = next(n for n in ld_nodes(self.page) if n.get("@type") == "Article")["dateModified"]
-        self.assertEqual(modified, "2026-10-18")
+        self.assertEqual(modified, "2026-12-12")
         sitemap = (FRONTEND / "sitemap.xml").read_text(encoding="utf-8")
         entry = re.search(rf"<url>\s*<loc>{re.escape(URL)}</loc>(.*?)</url>", sitemap, re.S)
         self.assertIsNotNone(entry)

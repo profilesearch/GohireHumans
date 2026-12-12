@@ -103,6 +103,31 @@ class ServiceOrderReadinessTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_catalog_counts_and_accepting_filter_precede_paging(self):
+        extra = self.create(1)
+        hidden = self.create(2)
+        db = self.core.get_db()
+        db.execute("UPDATE services SET provider_type='ai' WHERE id IN (?,?)",
+                   [extra['id'], hidden['id']])
+        db.commit()
+        db.close()
+
+        def browse(query, expected, ids):
+            status, result = self.request('GET', '/services', query='per_page=1&' + query)
+            self.assertEqual(status, 200)
+            self.assertEqual(result['total'], expected[0])
+            self.assertEqual(result['total_pages'], expected[0])
+            self.assertEqual((result['accepting_count'], result['listing_count']), expected[1:])
+            self.assertEqual([s['id'] for s in result['services']], ids)
+
+        filters = 'category=writing&min_price=20&search=proof&provider_type=human'
+        browse(filters + '&accepting_orders=true&page=2', (1, 1, 2), [])
+        browse(filters + '&accepting_orders=true', (1, 1, 2), [self.ready['id']])
+        browse(filters + '&page=2', (2, 1, 2), [self.pending['id']])
+        browse('page=3', (3, 2, 3), [self.pending['id']])
+        browse('provider_type=ai', (1, 1, 1), [extra['id']])
+        browse('max_price=10&accepting_orders=true', (0, 0, 0), [])
+
     def test_browse_and_detail_report_whether_a_listing_takes_orders(self):
         status, listing = self.request('GET', '/services')
         self.assertEqual(status, 200)

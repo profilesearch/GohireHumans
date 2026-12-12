@@ -54,6 +54,8 @@ test('browse labels only the listing that is not taking orders', async ({ page }
   const { errors, writes } = await stub(page, null);
   await page.goto('/#/services');
   const cards = page.locator('.svc-card');
+  await expect(cards).toHaveCount(1);
+  await page.getByRole('switch', { name: 'Show other listings' }).check();
   await expect(cards).toHaveCount(2);
   await expect(cards.filter({ hasText: 'Waiting proofreading' })).toContainText('Not taking orders yet');
   await expect(cards.filter({ hasText: 'Ready proofreading' })).not.toContainText('Not taking orders yet');

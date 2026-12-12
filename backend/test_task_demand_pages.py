@@ -25,6 +25,7 @@ MODIFIED = "2026-10-26"
 
 PAGES = {
     "/hire/website-testers.html": {
+        "modified": "2026-12-12",
         "title": "Hire Website & App Testers for Real Feedback | GoHireHumans",
         "h1": "Hire website and app testers for real human feedback",
         "categories": {"testing"},
@@ -189,7 +190,7 @@ def page_problems(path, source, spec, categories):
         problems.append("canonical")
     try:
         webpage = page.schema("WebPage")
-        for key, value in (("url", url), ("name", title), ("description", description), ("dateModified", MODIFIED)):
+        for key, value in (("url", url), ("name", title), ("description", description), ("dateModified", spec.get("modified", MODIFIED))):
             if webpage.get(key) != value:
                 problems.append(f"WebPage {key} {webpage.get(key)!r}")
         if page.schema("BreadcrumbList")["itemListElement"][-1]["item"] != url:
@@ -292,7 +293,7 @@ class TaskDemandPageTests(unittest.TestCase):
             with self.subTest(page=path):
                 entries = [u for u in self.sitemap.findall("{*}url") if u.findtext("{*}loc") == SITE + path]
                 self.assertEqual(len(entries), 1)
-                self.assertEqual(entries[0].findtext("{*}lastmod"), MODIFIED)
+                self.assertEqual(entries[0].findtext("{*}lastmod"), PAGES[path].get("modified", MODIFIED))
                 self.assertIn((path[:-5], path, True), redirects)
 
     def test_crawled_pages_link_to_each_page(self):

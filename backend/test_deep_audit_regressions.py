@@ -1325,6 +1325,8 @@ class BackendRegressionTests(unittest.TestCase):
 
     def test_frontend_security_hardening_invariants(self):
         text = (REPO_ROOT / "frontend/index.html").read_text(encoding="utf-8", errors="ignore")
+        self.assertIn('/admin-views.js?v=', text)
+        text += (REPO_ROOT / 'frontend/admin-views.js').read_text(encoding='utf-8')
         self.assertIn("sessionStorage.setItem('ghh_token'", text)
         self.assertNotIn("localStorage.setItem('ghh_token'", text)
         self.assertIn("localStorage.removeItem('ghh_token'", text)
@@ -1619,6 +1621,8 @@ class BackendRegressionTests(unittest.TestCase):
 
     def test_phase2_ui_flow_polish_invariants(self):
         text = (REPO_ROOT / "frontend/index.html").read_text(encoding="utf-8", errors="ignore")
+        self.assertIn('/buyer-steps.js?v=', text)
+        text += (REPO_ROOT / 'frontend/buyer-steps.js').read_text(encoding='utf-8')
         required = [
             "requireAuth(`jobs/${id}?apply=1`)",
             "const shouldAutoApply = getQuery().get('apply') === '1'",
@@ -2268,7 +2272,9 @@ class BackendRegressionTests(unittest.TestCase):
                 if "post_task_cta_click" not in anchor:
                     continue
                 href = re.search(r"\bhref\s*=\s*['\"]([^'\"]+)['\"]", anchor, re.IGNORECASE)
-                if href is None or "post-job" not in href.group(1):
+                guest_start = (page == REPO_ROOT / 'frontend/index.html' and href
+                               and href.group(1) == '#/?compose=1' and 'focusGuestTask()' in anchor)
+                if not guest_start and (href is None or "post-job" not in href.group(1)):
                     bad_post_task_links.append(anchor[:240])
             if bad_post_task_links:
                 misrouted_post_task_ctas[str(page.relative_to(REPO_ROOT))] = bad_post_task_links
@@ -2364,8 +2370,15 @@ class BackendRegressionTests(unittest.TestCase):
         structured = [json.loads(block) for block in structured_blocks]
         product = next(item for item in structured if item.get("@type") == "Product")
         self.assertIn("where checkout is configured", product["description"].lower())
-        service_fee = next(offer for offer in product["offers"] if offer["name"] == "Service Fee")
-        self.assertIn("where checkout is configured", service_fee["description"].lower())
+        # Only the free account has an absolute price. Describe percentage fees
+        # on the product, not as a second purchasable offer priced in USD.
+        self.assertNotIn("priceSpecification", json.dumps(structured))
+        self.assertEqual([offer["name"] for offer in product["offers"]], ["Free Account"])
+        free = product["offers"][0]
+        self.assertEqual((free["price"], free["priceCurrency"]), ("0", "USD"))
+        self.assertEqual(free["description"], "Free to sign up and join. No credit card required.")
+        self.assertIn("Where checkout is configured, buyers pay a 1% platform fee plus a fixed 3% processing charge", product["description"])
+        self.assertIn("one-cent minimum", product["description"])
 
     def test_first_orders_conversion_infrastructure_is_discoverable(self):
         required = {
@@ -2547,6 +2560,35 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertNotIn("Employer1234", source)
         self.assertNotIn("Admin1234", source)
         self.assertNotRegex(source, r"hash_password\(\s*['\"][^'\"]+['\"]\s*\)")
+
+    def test_pricing_examples_match_public_info_and_checkout_breakdown(self):
+        status, info = self._request_api("GET", "/pricing/info")
+        self.assertEqual(status, 200)
+        self.assertEqual(info["fee_paid_by"], "buyer")
+        self.assertIn("half-up to cents with a one-cent minimum", info["fee_rounding"])
+        page = (REPO_ROOT / "frontend/pricing.html").read_text()
+        schemas = re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)
+        product = next(s for s in map(json.loads, schemas) if s.get("@type") == "Product")
+        main = page.split("<main", 1)[1].split("</main>", 1)[0]
+        text = " ".join(re.sub(r"<[^>]+>", " ", main).split())
+        rates = (f"{info['service_fee_rate']:.0%} platform fee plus a fixed "
+                 f"{info['processing_fee_rate']:.0%} processing charge")
+        for surface in (text, product["description"]):
+            self.assertIn(f"Where checkout is configured, buyers pay a {rates}", surface)
+            self.assertIn("one-cent minimum", surface)
+        # A half-cent tie on both components must not round as a combined 4%.
+        for payout in ("25", "25.50", "0.01"):
+            with self.subTest(payout=payout):
+                quote = self.module.buyer_charge_breakdown_cents(payout)
+                amounts = [f"${quote[key] / 100:.2f}".removesuffix(".00") for key in
+                           ("base_cents", "platform_fee_cents", "processing_fee_cents", "total_cents")]
+                if payout == "25":
+                    for surface in (text, product["description"]):
+                        self.assertIn("Worker payout: $25", surface)
+                        self.assertIn(f"{amounts[1]} platform + {amounts[2]} processing", surface)
+                        self.assertIn(f"Buyer total: {amounts[3]}", surface)
+                else:
+                    self.assertIn(" ".join(amounts), text)
 
     def test_public_pricing_info_uses_connector_fee_language(self):
         self.module._request_ctx.request_method = "GET"
@@ -3600,11 +3642,12 @@ class FrontendStaticRegressionTests(unittest.TestCase):
             "Who could help?",
             "Desired result",
             "Budget range",
-            "Build my draft",
-            "params.set('draft_title'",
+            "Preview my draft",
+            "guestComposer.preview(",
             "query.get('draft_title')",
             "query.get('draft_description')",
-            "sessionStorage.setItem('ghh_guided_task_draft'",
+            "draft_ref",
+            '/guest-composer.js?v=',
             "getStoredGuidedTaskDraft()",
             "A clear route for workers and agents.",
             "Find work or offer a service",

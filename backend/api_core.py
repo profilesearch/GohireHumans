@@ -11642,25 +11642,40 @@ def _handle_routes(db):
             values.extend([pct, pct, pct])
 
         where = " AND ".join(conditions)
-        count = db.execute(f"""SELECT COUNT(*) as c FROM services s
-            JOIN users u ON u.id=s.worker_id LEFT JOIN worker_profiles wp ON wp.user_id=u.id
-            WHERE {where}""", values).fetchone()['c']
-        rows = db.execute(
-            f"""SELECT s.*, u.name as worker_name, u.avatar_url as worker_avatar,
-                wp.avg_rating as worker_rating, wp.total_reviews as worker_review_count,
-                wp.is_verified as worker_is_verified
-                FROM services s
-                JOIN users u ON s.worker_id = u.id
-                LEFT JOIN worker_profiles wp ON s.worker_id = wp.user_id
-                WHERE {where}
-                ORDER BY CASE WHEN COALESCE(wp.payout_method,'')='stripe_connect_active' THEN 0 ELSE 1 END,
-                    s.avg_rating DESC, s.total_reviews DESC, s.created_at DESC
-                LIMIT ? OFFSET ?""",
-            values + [per_page, offset]
-        ).fetchall()
+        # Same active + stored readiness hint as service_policy_response. Keep
+        # both counts and the page on one read snapshot as readiness changes.
+        ready = "COALESCE(wp.payout_method,'')='stripe_connect_active'"
+        db.execute("SAVEPOINT browse_services")
+        try:
+            counts = db.execute(f"""SELECT COUNT(*) AS listings,
+                COUNT(CASE WHEN {ready} THEN 1 END) AS accepting FROM services s
+                JOIN users u ON u.id=s.worker_id LEFT JOIN worker_profiles wp ON wp.user_id=u.id
+                WHERE {where}""", values).fetchone()
+            count = counts['listings']
+            if params.get('accepting_orders') in ('1', 'true'):
+                where += f" AND {ready}"
+                count = counts['accepting']
+            rows = db.execute(
+                f"""SELECT s.*, u.name as worker_name, u.avatar_url as worker_avatar,
+                    wp.avg_rating as worker_rating, wp.total_reviews as worker_review_count,
+                    wp.is_verified as worker_is_verified
+                    FROM services s
+                    JOIN users u ON s.worker_id = u.id
+                    LEFT JOIN worker_profiles wp ON s.worker_id = wp.user_id
+                    WHERE {where}
+                    ORDER BY CASE WHEN {ready} THEN 0 ELSE 1 END,
+                        s.avg_rating DESC, s.total_reviews DESC, s.created_at DESC, s.id DESC
+                    LIMIT ? OFFSET ?""",
+                values + [per_page, offset]
+            ).fetchall()
+            services = [service_policy_response(db, r) for r in rows]
+        finally:
+            db.execute("RELEASE browse_services")
 
         return json_response({
-            "services": [service_policy_response(db, r) for r in rows],
+            "services": services,
+            "accepting_count": counts['accepting'],
+            "listing_count": counts['listings'],
             "total": count,
             "page": page,
             "per_page": per_page,

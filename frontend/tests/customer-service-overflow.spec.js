@@ -49,7 +49,7 @@ for (const width of [390, 320, 1280]) {
     }
     if (width < 768) {
       // A clipped document can report a perfect scrollWidth while hiding real content.
-      const textRects = await page.locator('.detail-content .card').first().evaluate(card => {
+      const textRects = await page.locator('.detail-content .card').filter({ hasText: evidenceURL }).evaluate(card => {
         const range = document.createRange();
         range.selectNodeContents(card.lastElementChild);
         return [...range.getClientRects()].map(r => ({ left: r.left, right: r.right }));
