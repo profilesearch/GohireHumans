@@ -214,6 +214,7 @@
   <link rel="stylesheet" href="/style.css?v=20261006-intake">
   <link rel="stylesheet" href="/app.css?v=20260914">
   <link rel="stylesheet" href="/job-board.v1.css">
+  <script defer src="/posting-role.v1.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.dispatchEvent(new Event('google-identity-loaded'))"></script>
   <link rel="alternate" type="application/rss+xml" title="GoHireHumans Blog" href="/feed.xml">
   <link rel="alternate" type="application/atom+xml" title="GoHireHumans Blog" href="/atom.xml">
@@ -3065,6 +3066,7 @@ async function deleteService(id) {
 
 // Post/Edit Service Form
 function renderPostService(editId = null) {
+  const prefill = editId ? null : window.jobRole?.handoff();
   const isCurrent = currentRenderGuard();
   appShell(`<div class="loading"><div class="spinner"></div></div>`, 'my-services');
   const loadAndRender = async() => {
@@ -3174,6 +3176,7 @@ function renderPostService(editId = null) {
           </div>
         </form>
       </div>`, 'my-services');
+    prefill?.();
     toggleAIFields();
   };
   loadAndRender();
@@ -3326,6 +3329,7 @@ async function renderPostJob() {
         </div>
       </form>
     </div>`, 'post-job');
+  window.jobRole?.suggest();
   requestAnimationFrame(() => toggleEstHours());
 }
 
