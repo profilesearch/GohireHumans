@@ -160,3 +160,36 @@ test('no applicants, none ready, and no remaining candidates are distinct', asyn
   await expect(page.getByRole('button', { name: 'Hire', exact: true })).toHaveCount(0);
   expect(writes()).toEqual(['/auth/login']);
 });
+
+test('buyer order list, dashboard and details distinguish delivery, review and remedy', async ({ page }) => {
+  const orders = [
+    { status: 'in_progress', step: 'Wait for delivery' },
+    { status: 'submitted', step: 'Review the delivery', worker_notes: 'Here is the guide' },
+    { status: 'revision_requested', step: 'Wait for revised work' },
+    { status: 'disputed', step: 'Check dispute updates' },
+    { status: 'in_progress', deadline_at: '2022-02-01 10:30:00', is_overdue: 1, step: 'Check the missed deadline' },
+    { status: 'submitted', employer_id: 7, worker_id: buyer.id },
+    { status: 'submitted', contract_type: 'hourly' },
+  ].map((o, i) => ({ id: i + 1, title: `Contract ${i + 1}`, employer_id: buyer.id, worker_id: 7, ...o }));
+  const { writes, errors } = await sandbox(page, path => path === '/orders' ? orders : orders.find(o => path === '/orders/' + o.id));
+  await page.goto('/#/dashboard');
+  await authenticate(page);
+  const steps = orders.map(o => o.step).filter(Boolean);
+  for (const route of ['dashboard', 'orders']) {
+    await page.goto('/#/' + route);
+    await expect(page.locator('.task-card .buyer-next')).toHaveText(steps);
+  }
+  for (const order of orders) {
+    await page.goto('/#/orders/' + order.id);
+    await expect(page.locator('h1').first()).toHaveText(order.title);
+    if (order.step) await expect(page.locator('.buyer-next')).toContainText(order.step);
+    else await expect(page.locator('.buyer-next')).toHaveCount(0);
+    if (order.id === 2) {
+      await expect(page.locator('.buyer-next')).toContainText('Request Revision');
+      await expect(page.locator('.buyer-next')).toContainText('Dispute');
+      await expect(page.getByRole('button', { name: 'Approve Payment' })).toBeVisible();
+    }
+  }
+  expect(writes()).toEqual(['/auth/login']);
+  expect(errors).toEqual([]);
+});

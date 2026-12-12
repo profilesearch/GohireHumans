@@ -2955,6 +2955,7 @@ async function renderDashboard() {
               <span>${I.dollar} ${formatOrderAmount(o)}</span>
               <span>${I.clock} ${relativeDate(o.created_at)}</span>
             </div>
+            ${buyerNext(o)}
           </div>`).join('')
       : `<div class="empty-state empty-state--compact"><p>No orders yet.</p></div>`;
 
@@ -3728,6 +3729,7 @@ async function renderOrders() {
                 <span>${I.clock} ${relativeDate(o.created_at)}</span>
                 ${o.contract_type !== 'hourly' && o.deadline_at ? `<span${Number(o.is_overdue) ? ' class="text-error"' : ''}>${I.clock} ${esc(orderDeadlineLabel(o))}</span>` : ''}
               </div>
+              ${buyerNext(o)}
             </div>`).join('')}
         </div>` : `
         <div class="empty-state">
@@ -3800,6 +3802,7 @@ async function renderOrderDetail(id) {
         </div>
         ${actions ? `<div class="page-actions">${actions}</div>` : ''}
       </div>
+      ${buyerNext(order, true)}
 
       <div class="detail-body">
         <div class="detail-content">

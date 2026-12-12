@@ -60,3 +60,25 @@ function applicantCard(job, a) {
           </div>
         </div>`;
 }
+
+// Guidance only. The order view retains its existing role and state checks for all actions.
+function buyerNext(order, detail = false) {
+  if (!state.user?.id || String(order.employer_id) !== String(state.user.id) || order.hourly_contract
+      || order.contract_type === 'hourly' || order.budget_type === 'hourly') return '';
+  const missed = orderDeadlineLabel(order).startsWith('Overdue');
+  const steps = {
+    pending: ['Check order status', 'Check funding details before starting another order. Contact support if the status is unclear.'],
+    in_progress: missed
+      ? ['Check the missed deadline', 'If work is missing, use Dispute to explain the issue.']
+      : ['Wait for delivery', 'Review the submission against your brief when it arrives.'],
+    submitted: ['Review the delivery', 'Compare the submission with the agreed work before releasing payment. For changes, choose Request Revision. For an unresolved issue, choose Dispute.'],
+    revision_requested: missed
+      ? ['Check the missed deadline', 'Contact support if the revised work is overdue.']
+      : ['Wait for revised work', 'Check the next submission against your revision request.'],
+    disputed: ['Check dispute updates', 'Check your notifications and contact support with the order number if you need help.'],
+  };
+  const step = steps[order.status];
+  if (!Array.isArray(step)) return '';
+  return detail ? `<div class="buyer-next callout mb-4"><strong>${step[0]}</strong><p>${step[1]}</p></div>`
+    : `<p class="buyer-next text-sm mt-2">${step[0]}</p>`;
+}
