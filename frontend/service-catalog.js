@@ -71,6 +71,7 @@ async function loadServicesGrid(page, filters) {
   const grid = document.getElementById('services-grid');
   const pag = document.getElementById('services-pagination');
   if (!grid) return;
+  grid.dataset.origin = routeHash();
   const countEl = document.getElementById('services-result-count');
   const sellerCta = document.getElementById('service-seller-cta');
   const schema = document.getElementById('dynamic-structured-data');
@@ -92,7 +93,14 @@ async function loadServicesGrid(page, filters) {
     const data = await api(url);
     if (!isCurrent()) return;
     const { services, total, ready, listings, legacy } = catalogPage(data, page, filters.showOther);
-    const totalPages = Math.ceil(total / 12);
+    let totalPages = Math.ceil(total / 12);
+    // Only old servers can include a full page of accepting services followed
+    // entirely by unavailable ones. Probe the boundary, never extrapolate counts.
+    if (legacy && !filters.showOther && services.length === 12 && page < totalPages) {
+      const next = await api(url.replace(`page=${page}&per_page=12`, `page=${page * 12 + 1}&per_page=1`));
+      if (!isCurrent()) return;
+      if (next.services?.[0]?.accepting_orders === false) totalPages = page;
+    }
     if (!services.length && page > 1) {
       const q2 = getQuery();
       q2.set('page', Math.max(1, Math.min(page - 1, totalPages)));
@@ -107,7 +115,7 @@ async function loadServicesGrid(page, filters) {
     sellerCta.hidden = !services.length && (filtered || listings > 0);
     const draft = catalogDraft(filters.category);
     if (!services.length) {
-      const title = listings ? 'No services are accepting orders right now'
+      const title = listings ? (filtered ? 'No matching services are accepting orders' : 'No services are accepting orders right now')
         : filtered ? 'No services match these filters' : 'No public service listings right now';
       grid.innerHTML = `<div class="empty-state grid-empty ${filtered ? 'services-filtered-empty-state' : ''}">
         <h3>${title}</h3>

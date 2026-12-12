@@ -1780,6 +1780,7 @@ function serviceChargeEstimate(svc) {
 
 async function renderServiceDetail(id) {
   const isCurrent = currentRenderGuard();
+  const origin = document.getElementById('services-grid')?.dataset.origin || '#/services';
   document.getElementById('app').innerHTML = `
     ${renderPublicNav('services')}
     <div class="detail-page">
@@ -1817,7 +1818,7 @@ async function renderServiceDetail(id) {
     document.getElementById('app').innerHTML = `
 ${renderPublicNav('services')}
 <div class="detail-page">
-  <a class="detail-back" href="#/services">${I.back} Back to services</a>
+  <a class="detail-back" href="${esc(origin)}">${I.back} Back to services</a>
   <div class="detail-body detail-content service-offer mt-4">
     <div>
         <div class="cluster mb-3">${providerBadge(svc)}<div class="badge badge-open">${esc(formatCategory(svc.category))}</div></div>
@@ -1908,7 +1909,7 @@ ${publicFooter()}`;
     document.getElementById('app').innerHTML = `
       ${renderPublicNav('services')}
       <div class="detail-page">
-        <a class="detail-back" href="#/services">${I.back} Back</a>
+        <a class="detail-back" href="${esc(origin)}">${I.back} Back</a>
         <div class="empty-state"><div class="empty-state-icon" aria-hidden="true">${I.alert}</div><p>Service not found or failed to load: ${esc(err.message)}</p></div>
       </div>`;
   }

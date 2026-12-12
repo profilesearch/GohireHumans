@@ -233,3 +233,35 @@ test('mixed visibility never advertises paused, hourly or unknown listings as fi
   await expect(page.locator('.svc-card-price').last()).toHaveText('Price unavailable');
   await page.screenshot({ path: testInfo.outputPath('browse.png') });
 });
+
+test('a filtered pause is not a marketplace-wide claim and preserves the return link', async ({ page }) => {
+  const { errors } = await fixture(page, q => q.accepting_orders ? { ...empty, listing_count: 1 }
+    : { ...empty, services: [other], total: 1, listing_count: 1 }, other);
+  await page.goto('/#/services?category=writing&provider_type=human');
+  await expect(summary(page)).toContainText('0 accepting orders · 1 listing matching filters');
+  const grid = page.locator('#services-grid');
+  expect(await grid.innerText()).toContain('No matching services are accepting orders');
+  await toggle(page).check();
+  await expect(grid.getByRole('link', { name: 'Draft a task' })).toHaveAttribute('href', '#/post-job?draft_category=writing');
+  const previous = page.url();
+  await grid.locator('.svc-card').press('Enter');
+  const back = page.getByRole('link', { name: 'Back to services' });
+  await expect(back).toBeVisible();
+  expect(await back.getAttribute('href')).toBe(new URL(previous).hash);
+  await back.click();
+  await expect(page).toHaveURL(previous);
+  await expect(toggle(page)).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test('a partial old API page cannot lead to an endless empty next page', async ({ page }) => {
+  const items = [...Array.from({ length: 12 }, (_, i) => ({ ...service, id: i + 1 })), other];
+  await fixture(page, q => ({ total: 13, services: items.slice((q.page - 1) * q.per_page, q.page * q.per_page) }));
+  await page.goto('/#/services?category=writing');
+  await expect(page.locator('.svc-card')).toHaveCount(12);
+  expect(await page.getByRole('button', { name: 'Next page' }).count()).toBe(0);
+  await toggle(page).check();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.locator('.svc-card')).toHaveCount(1);
+  await expect(page.locator('.svc-card')).toContainText('Not taking orders yet');
+});
