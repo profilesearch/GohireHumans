@@ -1325,6 +1325,8 @@ class BackendRegressionTests(unittest.TestCase):
 
     def test_frontend_security_hardening_invariants(self):
         text = (REPO_ROOT / "frontend/index.html").read_text(encoding="utf-8", errors="ignore")
+        self.assertIn('/admin-views.js?v=', text)
+        text += (REPO_ROOT / 'frontend/admin-views.js').read_text(encoding='utf-8')
         self.assertIn("sessionStorage.setItem('ghh_token'", text)
         self.assertNotIn("localStorage.setItem('ghh_token'", text)
         self.assertIn("localStorage.removeItem('ghh_token'", text)
@@ -1619,6 +1621,8 @@ class BackendRegressionTests(unittest.TestCase):
 
     def test_phase2_ui_flow_polish_invariants(self):
         text = (REPO_ROOT / "frontend/index.html").read_text(encoding="utf-8", errors="ignore")
+        self.assertIn('/buyer-steps.js?v=', text)
+        text += (REPO_ROOT / 'frontend/buyer-steps.js').read_text(encoding='utf-8')
         required = [
             "requireAuth(`jobs/${id}?apply=1`)",
             "const shouldAutoApply = getQuery().get('apply') === '1'",
@@ -2268,7 +2272,9 @@ class BackendRegressionTests(unittest.TestCase):
                 if "post_task_cta_click" not in anchor:
                     continue
                 href = re.search(r"\bhref\s*=\s*['\"]([^'\"]+)['\"]", anchor, re.IGNORECASE)
-                if href is None or "post-job" not in href.group(1):
+                guest_start = (page == REPO_ROOT / 'frontend/index.html' and href
+                               and href.group(1) == '#/?compose=1' and 'focusGuestTask()' in anchor)
+                if not guest_start and (href is None or "post-job" not in href.group(1)):
                     bad_post_task_links.append(anchor[:240])
             if bad_post_task_links:
                 misrouted_post_task_ctas[str(page.relative_to(REPO_ROOT))] = bad_post_task_links
