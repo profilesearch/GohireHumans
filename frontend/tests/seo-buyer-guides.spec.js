@@ -52,6 +52,34 @@ test.describe('Crawlable paths without scripts', () => {
     await contextualLink(example, '/#/post-job?template=website_qa', /website QA/i);
   });
 
+  test('finding help: compare service scopes and check provider evidence before hiring', async ({ page }) => {
+    await openCanonical(page, findHelp);
+    const article = page.locator('article .prose');
+    await contextualLink(article, '/services.html', /service examples/i);
+    await contextualLink(article, '/trust-safety.html', /profile evidence/i);
+    await contextualLink(article, '/examples/sample-deliverables.html', /sample phone/i);
+    await contextualLink(article, '/#/post-job?template=local_verification', /draft a phone check/i);
+    await contextualLink(article, writeBrief, /write a brief/i);
+    await openCanonical(page, '/trust-safety.html');
+    await expect(page.locator('main')).toContainText(/evidence/i);
+    await openCanonical(page, '/services.html');
+    await expect(page.locator('main')).toContainText(/accepting orders/i);
+    await contextualLink(page.locator('main'), '/how-it-works.html', /review applicants/i);
+  });
+
+  test('writing a brief: specify evidence and timing, then review hiring steps', async ({ page }) => {
+    await openCanonical(page, writeBrief);
+    const article = page.locator('article .prose');
+    await contextualLink(article, '/how-it-works.html', /posting to approval/i);
+    await contextualLink(article, '/pricing.html', /buyer total/i);
+    await contextualLink(article, '/examples/sample-deliverables.html', /sample AI-output/i);
+    await contextualLink(article, '/#/post-job?template=ai_review', /draft an AI review/i);
+    await contextualLink(article, findHelp, /find human help/i);
+    await expect(article).toContainText(/within 48 hours/i);
+    await openCanonical(page, '/how-it-works.html');
+    await expect(page.locator('main')).toContainText(/review applicants/i);
+  });
+
   test('fee comparison sends readers to the buyer total on Pricing', async ({ page }) => {
     await openCanonical(page, feeGuide);
     await contextualLink(page.locator('article .prose'), '/pricing.html', /buyer total/i);
