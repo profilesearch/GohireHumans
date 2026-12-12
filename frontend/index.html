@@ -488,7 +488,16 @@ function openModalOverlay(overlay, options = {}) {
   }
   const previouslyFocused = document.activeElement;
   const onKeydown = (event) => {
+    if (Array.from(document.querySelectorAll('.modal-overlay')).at(-1) !== overlay) return;
     if (event.key === 'Escape' && options.closeOnEscape) { event.preventDefault(); overlay.remove(); }
+    if (event.key !== 'Tab') return;
+    const tabs = Array.from(dialog.querySelectorAll(FOCUSABLE)).filter(el =>
+      el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    const edge = event.shiftKey ? tabs[0] : tabs.at(-1);
+    if (!tabs.includes(document.activeElement) || document.activeElement === edge) {
+      event.preventDefault();
+      (event.shiftKey ? tabs.at(-1) : tabs[0])?.focus();
+    }
   };
   document.addEventListener('keydown', onKeydown);
   if (options.closeOnBackdrop) overlay.addEventListener('click', (event) => { if (event.target === overlay) overlay.remove(); });

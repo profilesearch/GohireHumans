@@ -41,3 +41,19 @@ test('narrow sign-in keeps legible fields, accessible keyboard focus and reflow'
   expect(await pass.evaluate(el => getComputedStyle(el).outlineColor)).not.toBe('rgba(0, 0, 0, 0)');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
+
+test('keyboard stays inside a confirmation and Escape restores the invoker', async ({page}) => {
+  await page.goto('/#/login');
+  const source = page.locator('input[type=email]').first();
+  await source.focus();
+  await page.evaluate(() => { showModal('Review changes', 'No changes yet.', () => {}); });
+  const dialog=page.getByRole('dialog', {name:'Review changes'});
+  await expect(dialog).toBeVisible();
+  for(const key of ['Shift+Tab','Tab','Tab','Tab','Tab']) {
+    await page.keyboard.press(key);
+    expect(await dialog.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(source).toBeFocused();
+});
+
