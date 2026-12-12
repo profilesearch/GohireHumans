@@ -610,8 +610,8 @@ function workerReviewFacts(service) {
   return {
     count,
     rating,
-    countKnown: rawCount !== null && rawCount !== undefined && rawCount !== '' && Number.isFinite(count) && count >= 0,
-    ratingKnown: rawRating !== null && rawRating !== undefined && rawRating !== '' && Number.isFinite(rating) && rating >= 0 && rating <= 5
+    countKnown: Number.isSafeInteger(rawCount) && count >= 0,
+    ratingKnown: Number.isFinite(rawRating) && rating > 0 && rating <= 5
   };
 }
 function workerReviewSummary(service) {
@@ -1636,7 +1636,7 @@ async function renderServices() {
           </div>
           <nav id="services-pagination" class="pagination" aria-label="Pagination"></nav>
           <div class="seller-cta-card" data-seller-cta id="service-seller-cta">
-            <div><strong>Want to offer a service?</strong><p>Create a clear listing after you review the marketplace.</p></div>
+            <div><strong>Want to offer a service?</strong><p>Buyers can order once you finish free payout setup.</p></div>
             ${isSignedIn() ? `<a class="btn btn-secondary btn-sm" href="#/my-services">Post a service</a>` : `<a class="btn btn-secondary btn-sm" href="#/register">Start offering</a>`}
           </div>
         </div>

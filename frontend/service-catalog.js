@@ -36,6 +36,34 @@ function applyServiceFilters() {
   loadServicesGrid(1, { search, category, minPrice, maxPrice, provider, showOther });
 }
 
+function catalogPage(data, page, showOther) {
+  let { services, total, accepting_count: ready, listing_count: listings } = data;
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  if (!Array.isArray(services) || !count(total) || services.length > total) throw Error('Invalid inventory');
+  const legacy = ready === undefined && listings === undefined;
+  if (legacy) {
+    // The old API ignores accepting_orders but sorts ready first. Only a
+    // complete, explicitly flagged directory can supply both counts.
+    listings = total;
+    if (page === 1 && services.length === total && services.every(s => typeof s.accepting_orders === 'boolean')) {
+      ready = services.filter(s => s.accepting_orders).length;
+    }
+    if (!showOther && services.some(s => s.accepting_orders === false)) {
+      services = services.filter(s => s.accepting_orders !== false);
+      total = (page - 1) * 12 + services.length;
+    }
+  } else if (!count(ready) || !count(listings) || ready > listings || total !== (showOther ? listings : ready)) {
+    throw Error('Inconsistent inventory');
+  }
+  if (page === 1 && !services.length && total > 0) throw Error('Missing inventory');
+  return { services, total, ready, listings, legacy };
+}
+
+function catalogDraft(category) {
+  const suffix = /^[a-z0-9_-]+$/i.test(category) ? `?draft_category=${category}` : '';
+  return `<a class="btn btn-secondary" href="#/post-job${suffix}">Draft a task</a>`;
+}
+
 async function loadServicesGrid(page, filters) {
   const guard = currentRenderGuard();
   const request = ++serviceRequest;
@@ -43,6 +71,13 @@ async function loadServicesGrid(page, filters) {
   const grid = document.getElementById('services-grid');
   const pag = document.getElementById('services-pagination');
   if (!grid) return;
+  const countEl = document.getElementById('services-result-count');
+  const sellerCta = document.getElementById('service-seller-cta');
+  const schema = document.getElementById('dynamic-structured-data');
+  if (schema) schema.textContent = '{}';
+  countEl.textContent = 'Loading services...';
+  sellerCta.hidden = true;
+  pag.innerHTML = '';
   grid.innerHTML = skeletonCards(6);
 
   let url = `/services?page=${page}&per_page=12`;
@@ -56,44 +91,35 @@ async function loadServicesGrid(page, filters) {
   try {
     const data = await api(url);
     if (!isCurrent()) return;
-    const services = Array.isArray(data) ? data : (data.services || []);
-    const total = data.total;
-    const hasFilters = Boolean(filters.search || filters.category || filters.minPrice || filters.maxPrice || filters.provider);
-    const countEl = document.getElementById('services-result-count');
-    const { accepting_count: ready, listing_count: listings } = data;
-    countEl.textContent = Number.isSafeInteger(ready) && Number.isSafeInteger(listings) && ready >= 0 && listings >= ready
-      ? `${ready} accepting orders · ${listings} listing${listings === 1 ? '' : 's'}${hasFilters ? ' matching filters' : ''}`
-      : `${total} service${total === 1 ? '' : 's'}${hasFilters ? ' match the current filters' : ''}`;
+    const { services, total, ready, listings, legacy } = catalogPage(data, page, filters.showOther);
     const totalPages = Math.ceil(total / 12);
-    const sellerCta = document.getElementById('service-seller-cta');
-    if (sellerCta) sellerCta.hidden = services.length === 0 && hasFilters;
-    if (pag) pag.innerHTML = '';
-
-    if (services.length === 0 && page > 1) {
+    if (!services.length && page > 1) {
       const q2 = getQuery();
-      q2.set('page', Math.max(1, Math.min(page - 1, totalPages || 1)));
+      q2.set('page', Math.max(1, Math.min(page - 1, totalPages)));
       location.replace(`#/services?${q2}`);
       return;
     }
 
-    if (services.length === 0 && hasFilters) {
-      grid.innerHTML = `<div class="empty-state services-filtered-empty-state grid-empty">
-              <div class="empty-state-icon" aria-hidden="true">${I.search}</div>
-              <h3>No services match these filters</h3>
-              <p>Try a broader search or clear the filters to see all available services.</p>
-              <button class="btn btn-primary" onclick="navigate('#/services')">Clear filters</button>
-            </div>`;
-    } else if (services.length === 0 && total === 0) {
-      grid.innerHTML = `<div class="empty-state grid-empty">
-              <div class="empty-state-icon" aria-hidden="true">${I.services}</div>
-              <h3>Be the first to list a service</h3>
-              <p>GoHireHumans is a new marketplace — early sellers get maximum visibility and first-mover advantage.</p>
-              <a class="btn btn-primary" href="${isSignedIn() ? '#/post-service' : '#/register'}">Post Your Service — It's Free</a>
-            </div>`;
-    } else if (services.length === 0) {
-      grid.innerHTML = `<div class="empty-state grid-empty"><div class="empty-state-icon" aria-hidden="true">${I.alert}</div><h3>Services are temporarily unavailable</h3><p>Please retry to refresh the marketplace.</p><button class="btn btn-primary" onclick="renderServices()">Retry</button></div>`;
+    const filtered = Boolean(filters.search || filters.category || filters.minPrice || filters.maxPrice || filters.provider);
+    countEl.textContent = legacy && !total && !listings && filtered ? '0 services match the current filters'
+      : ready === undefined ? `${listings} service${listings === 1 ? '' : 's'} · accepting count unavailable`
+      : `${ready} accepting orders · ${listings} listing${listings === 1 ? '' : 's'}${filtered ? ' matching filters' : ''}`;
+    sellerCta.hidden = !services.length && (filtered || listings > 0);
+    const draft = catalogDraft(filters.category);
+    if (!services.length) {
+      const title = listings ? 'No services are accepting orders right now'
+        : filtered ? 'No services match these filters' : 'No public service listings right now';
+      grid.innerHTML = `<div class="empty-state grid-empty ${filtered ? 'services-filtered-empty-state' : ''}">
+        <h3>${title}</h3>
+        <p>${listings ? 'Turn on “Show other listings” to see services not taking orders.'
+          : filtered ? 'Try a broader search or draft a task for applicants.' : 'You can draft a task to seek applicants.'}</p>
+        ${filtered ? `<button class="btn btn-primary" onclick="navigate('#/services')">Clear filters</button>` : ''}
+        ${draft}
+      </div>`;
     } else {
-      grid.innerHTML = services.map(s => serviceCard(s)).join('');
+      const alternative = filters.provider === 'human' && ready === 0
+        ? `<div class="grid-empty cluster">No human providers accepting orders here. ${draft}</div>` : '';
+      grid.innerHTML = alternative + services.map(s => serviceCard(s)).join('');
       // Inject dynamic ItemList structured data for loaded services
       try {
         const el = document.getElementById('dynamic-structured-data');
@@ -117,6 +143,7 @@ async function loadServicesGrid(page, filters) {
     }
   } catch(err) {
     if (!isCurrent()) return;
+    countEl.textContent = 'Service counts unavailable';
     grid.innerHTML = `<div class="empty-state grid-empty">
               <div class="empty-state-icon" aria-hidden="true">${I.alert}</div>
               <h3>Something went wrong</h3>

@@ -76,3 +76,74 @@ test('accepting is the default; all listings, human shortcut, page and Back keep
   await expect(page).not.toHaveURL(/page=2/);
   expect(errors).toEqual([]);
 });
+
+const empty = { total: 0, listing_count: 0, accepting_count: 0, services: [] };
+test('loading replaces counts, failure and malformed responses retain filters for retry', async ({ page }) => {
+  let release;
+  const paused = new Promise(resolve => { release = resolve; });
+  const replies = [{ total: 1, listing_count: 2, accepting_count: 1, services: [service] }, paused,
+    { services: [], total: null }, { services: [], total: false }, {}, empty];
+  const { calls } = await fixture(page, () => replies.shift());
+  await page.goto('/#/services?category=writing&search=edit');
+  await expect(summary(page)).toContainText('1 accepting orders');
+  await human(page).click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(await summary(page).innerText()).toContain('Loading');
+  await expect(page.locator('.svc-card')).toHaveCount(0);
+  release(null);
+  for (let i = 0; i < 4; i++) {
+    await expect(summary(page)).toContainText('unavailable');
+    await expect(summary(page)).not.toContainText('0');
+    await expect(page.locator('#service-seller-cta')).toBeHidden();
+    await page.getByRole('button', { name: 'Retry' }).click();
+  }
+  await expect(summary(page)).toContainText('0 accepting orders · 0 listings matching filters');
+  await expect(page.locator('#services-grid')).toContainText('No services match these filters');
+  for (const q of calls.slice(1)) expect(q).toEqual(calls[1]);
+  await expect(human(page)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('human no-match offers a draft retaining category, not search text; global zero is distinct', async ({ page }) => {
+  await fixture(page, () => empty);
+  await page.goto('/#/services?category=writing&provider_type=human&search=private');
+  const grid = page.locator('#services-grid');
+  await expect(grid).toContainText('No services match these filters');
+  const draft = grid.getByRole('link', { name: 'Draft a task' });
+  expect(await draft.count()).toBe(1);
+  await expect(draft).toHaveAttribute('href', '#/post-job?draft_category=writing');
+  await draft.click();
+  await expect.poll(() => decodeURIComponent(page.url())).toContain('post-job?draft_category=writing');
+  await page.goBack();
+  await grid.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(grid).toContainText('No public service listings right now');
+  await expect(grid).not.toContainText(/maximum visibility|first to list/);
+  await expect(summary(page)).toHaveText('0 accepting orders · 0 listings');
+});
+
+test('none accepting is not empty inventory, including on an old API', async ({ page }) => {
+  const { calls } = await fixture(page, q => q.search === 'legacy'
+    ? { total: 1, services: [other] }
+    : { ...empty, listing_count: 1, ...(q.accepting_orders ? {} : { total: 1, services: [other] }) });
+  await page.goto('/#/services?page=15');
+  await expect(page).toHaveURL(/page=1$/);
+  await expect(summary(page)).toHaveText('0 accepting orders · 1 listing');
+  const grid = page.locator('#services-grid');
+  expect(await grid.innerText()).toContain('No services are accepting orders right now');
+  await toggle(page).check();
+  await expect(grid).toContainText('Not taking orders yet');
+  await page.goto('/#/services?search=legacy');
+  await expect(summary(page)).toContainText('0 accepting orders · 1 listing');
+  await expect(page.locator('.svc-card')).toHaveCount(0);
+  await toggle(page).check();
+  await expect(grid).toContainText('Not taking orders yet');
+  expect(calls.at(-1).search).toBe('legacy');
+});
+
+test('a legacy page is not a census; unknown availability and malformed reviews are not zero', async ({ page }) => {
+  await fixture(page, () => ({ total: 25, services: [{...service, worker_review_count: false, accepting_orders: null }] }));
+  await page.goto('/#/services');
+  await expect(page.locator('.svc-card')).toBeVisible();
+  expect(await summary(page).innerText()).toContain('accepting count unavailable');
+  await expect(page.locator('.svc-card')).toContainText('Review history unavailable');
+  await expect(page.locator('.svc-card')).not.toContainText(/★|New listing/);
+});
