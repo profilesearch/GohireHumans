@@ -1,0 +1,6 @@
+#job-fields { display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
+#jobs-browse-layout .job-card { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  #job-filter-toggle[aria-expanded="false"] + #job-fields { display: none; }
+  #job-filter-toggle { align-self: flex-start; min-height: 44px; }
+}

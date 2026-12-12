@@ -213,6 +213,7 @@
   <link rel="stylesheet" href="/base.css?v=20260525-css-cachefix">
   <link rel="stylesheet" href="/style.css?v=20261006-intake">
   <link rel="stylesheet" href="/app.css?v=20260914">
+  <link rel="stylesheet" href="/job-board.v1.css">
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.dispatchEvent(new Event('google-identity-loaded'))"></script>
   <link rel="alternate" type="application/rss+xml" title="GoHireHumans Blog" href="/feed.xml">
   <link rel="alternate" type="application/atom+xml" title="GoHireHumans Blog" href="/atom.xml">
@@ -2189,7 +2190,9 @@ async function renderJobs() {
         <p class="browse-sub">Find your next opportunity</p>
       </div>
       <div class="browse-layout" id="jobs-browse-layout">
-        <aside class="browse-sidebar" data-job-filters>
+        <aside class="browse-sidebar" data-job-filters aria-label="Job filters">
+          <button class="btn btn-secondary browse-filter-toggle" id="job-filter-toggle" aria-expanded="false" aria-controls="job-fields">Filters</button>
+          <div id="job-fields">
           <div class="filter-group">
             <label class="label" for="job-search">Search</label>
             <div class="search-field">
@@ -2221,9 +2224,7 @@ async function renderJobs() {
             </select>
           </div>
           <button class="btn btn-ghost btn-sm btn-block" onclick="navigate('#/jobs')">Clear filters</button>
-          ${isSignedIn()
-            ? `<div class="filter-cta"><a class="btn btn-primary btn-block" href="#/post-job">Post a Job</a></div>`
-            : `<div class="filter-cta"><p class="text-xs text-faint mb-3">Post jobs and find great talent</p><a class="btn btn-primary btn-block" href="#/register">Post a job free</a></div>`}
+          </div>
         </aside>
         <div class="browse-content">
           <div class="browse-summary" id="jobs-summary" aria-live="polite">Loading jobs…</div>
@@ -2231,12 +2232,20 @@ async function renderJobs() {
             ${skeletonRows(5)}
           </div>
           <nav id="jobs-pagination" class="pagination" aria-label="Pagination"></nav>
+          <div class="filter-cta" hidden>Hiring instead? <a href="#/post-job">Post a job free</a></div>
         </div>
       </div>
     </div>
     ${publicFooter()}`;
 
-  // Load categories
+  const toggle = document.getElementById('job-filter-toggle');
+  toggle.onclick = () => toggle.ariaExpanded = String(toggle.ariaExpanded !== 'true');
+  toggle.parentElement.onkeydown = e => {
+    if (e.key === 'Escape' && toggle.ariaExpanded === 'true' && toggle.offsetWidth) {
+      toggle.ariaExpanded = 'false';
+      toggle.focus();
+    }
+  };
   try {
     const cats = await loadCategories();
     if (!isCurrent()) return;
@@ -2260,6 +2269,17 @@ async function loadJobsList(page, filters) {
   const list = document.getElementById('jobs-list');
   const pag = document.getElementById('jobs-pagination');
   if (!list) return;
+  const summary = document.getElementById('jobs-summary');
+  const layout = document.getElementById('jobs-browse-layout');
+  const filtersEl = layout.querySelector('[data-job-filters]');
+  const promo = layout.querySelector('.filter-cta');
+  const hasFilters = Object.values(filters).filter(Boolean).length;
+  document.getElementById('job-filter-toggle').textContent = hasFilters ? `Filters (${hasFilters})` : 'Filters';
+  promo.hidden = true;
+  summary.hidden = filtersEl.hidden = false;
+  summary.textContent = 'Loading jobs…';
+  layout.classList.remove('is-empty');
+  pag.innerHTML = '';
   list.innerHTML = skeletonRows(5);
 
   let url = `/jobs?page=${page}&per_page=15`;
@@ -2277,12 +2297,6 @@ async function loadJobsList(page, filters) {
     const sortedJobs = [...jobs].sort((a, b) => createdMs(b) - createdMs(a));
     const total = Number(data.total ?? sortedJobs.length);
     const totalPages = Math.ceil(total / 15);
-    const summary = document.getElementById('jobs-summary');
-    const layout = document.getElementById('jobs-browse-layout');
-    const filtersEl = document.querySelector('[data-job-filters]');
-    const hasFilters = Boolean(filters.search || filters.category || filters.budgetType || filters.locationType);
-    if (pag) pag.innerHTML = '';
-
     if (sortedJobs.length === 0 && total > 0 && page > 1) {
       const q2 = getQuery();
       q2.set('page', Math.max(1, Math.min(page - 1, totalPages || 1)));
@@ -2291,12 +2305,7 @@ async function loadJobsList(page, filters) {
     }
 
     if (jobs.length === 0 && hasFilters) {
-      if (summary) {
-        summary.hidden = false;
-        summary.textContent = '0 jobs match the current filters';
-      }
-      if (filtersEl) filtersEl.hidden = false;
-      if (layout) layout.classList.remove('is-empty');
+      summary.textContent = '0 jobs match the current filters';
       list.innerHTML = `<div class="empty-state jobs-filtered-empty-state">
               <div class="empty-state-icon" aria-hidden="true">${I.search}</div>
               <h2>No jobs match these filters</h2>
@@ -2304,30 +2313,20 @@ async function loadJobsList(page, filters) {
               <button class="btn btn-primary" onclick="navigate('#/jobs')">Clear filters</button>
             </div>`;
     } else if (jobs.length === 0 && total === 0) {
-      if (summary) summary.hidden = true;
-      if (filtersEl) filtersEl.hidden = true;
-      if (layout) layout.classList.add('is-empty');
+      summary.hidden = filtersEl.hidden = true;
+      layout.classList.add('is-empty');
       list.innerHTML = `<div class="empty-state jobs-empty-state" id="jobs-empty-state">
               <div class="empty-state-icon" aria-hidden="true">${I.jobs}</div>
               <h2>No public jobs right now</h2>
-              <p>New jobs will appear here when employers publish them. Create a worker profile now so you are ready to apply when the right task opens.</p>
+              <p>New jobs will appear here when employers publish them. Create a worker profile and finish free payout setup before applying.</p>
               <button class="btn btn-primary" onclick="trackEvent('worker_jobs_apply_cta_click', { source: 'jobs_empty_state' });navigate('${isSignedIn() ? '#/profile' : '#/register'}')">Create a worker profile</button>
             </div>`;
     } else if (jobs.length === 0) {
-      if (summary) {
-        summary.hidden = false;
-        summary.textContent = 'Jobs are temporarily unavailable';
-      }
-      if (filtersEl) filtersEl.hidden = false;
-      if (layout) layout.classList.remove('is-empty');
+      summary.textContent = 'Jobs are temporarily unavailable';
       list.innerHTML = `<div class="empty-state"><div class="empty-state-icon" aria-hidden="true">${I.alert}</div><h2>Jobs are temporarily unavailable</h2><p>Please retry to refresh the marketplace.</p><button class="btn btn-primary" onclick="renderJobs()">Retry</button></div>`;
     } else {
-      if (summary) {
-        summary.hidden = false;
-        summary.textContent = `${total} job${total === 1 ? '' : 's'} accepting applications · newest first`;
-      }
-      if (filtersEl) filtersEl.hidden = false;
-      if (layout) layout.classList.remove('is-empty');
+      promo.hidden = false;
+      summary.textContent = `${total} job${total === 1 ? '' : 's'} accepting applications · newest first`;
       list.innerHTML = sortedJobs.map(j => jobCard(j)).join('');
     }
 
@@ -2337,12 +2336,7 @@ async function loadJobsList(page, filters) {
     }
   } catch(err) {
     if (!isCurrent()) return;
-    const summary = document.getElementById('jobs-summary');
-    if (summary) {
-      summary.hidden = false;
-      summary.textContent = 'Jobs are temporarily unavailable';
-    }
-    if (pag) pag.innerHTML = '';
+    summary.textContent = 'Jobs are temporarily unavailable';
     list.innerHTML = `<div class="empty-state">
               <div class="empty-state-icon" aria-hidden="true">${I.alert}</div>
               <h3>Something went wrong</h3>

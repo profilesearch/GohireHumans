@@ -44,3 +44,42 @@ test('earning guide does not invent countries or coerce unknown inventory to zer
   await expect(page.locator('#eligibility')).toContainText('unavailable');
   await expect(page.locator('#accepting-jobs-count')).toHaveText('—');
 });
+
+test('mobile job drawer counts filters, closes with Escape, and resets to the full board', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  await page.goto('/#/jobs?category=inspection');
+  const title = page.locator('.job-card-title');
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox()).y).toBeLessThan(600);
+  const promo = page.locator('#jobs-browse-layout a[href="#/post-job"]');
+  expect((await promo.boundingBox()).y).toBeGreaterThan((await title.boundingBox()).y);
+  const filters = page.locator('[data-job-filters] button[aria-controls]');
+  await expect(filters).toHaveText('Filters (1)');
+  await expect(page.locator('#job-search')).toBeHidden();
+  await filters.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#job-search')).toBeFocused();
+  await page.locator('#job-location').selectOption('on_site');
+  await expect(filters).toHaveText('Filters (2)');
+  await expect(page).toHaveURL(/category=inspection&location_type=on_site/);
+  await page.keyboard.press('Escape');
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await filters.click();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page).toHaveURL(/#\/jobs$/);
+  await expect(filters).toHaveText('Filters');
+  await expect(page.locator('#job-search')).toBeHidden();
+});
+
+test('narrow filtered empty board puts recovery before hiring', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await fixture(page, { '/jobs': { jobs: [], total: 0 } });
+  await page.goto('/#/jobs?search=none');
+  const heading = page.getByRole('heading', { name: 'No jobs match these filters' });
+  await expect(heading).toBeVisible();
+  expect((await heading.boundingBox()).y).toBeLessThan(600);
+  await expect(page.locator('#jobs-browse-layout .filter-cta')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
