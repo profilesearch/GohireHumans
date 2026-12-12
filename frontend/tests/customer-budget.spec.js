@@ -42,12 +42,12 @@ for (const unavailable of [false, true]) {
       await page.locator('#guided-task-budget').evaluate((element, value) => { element.value = value; }, budget);
       const enteredBudget = await page.locator('#guided-task-budget').inputValue();
       await page.evaluate(() => createGuidedTaskDraft());
-      await expect(page.locator('.auth2-title')).toHaveText('Your job draft is saved');
+      const description = await page.locator('#task-preview .draft-description').textContent();
+      if (unavailable) await expect(page.locator('#task-preview')).toContainText('Reloading will lose this draft');
+      await page.getByRole('button', { name: 'Continue to sign in' }).click();
+      await expect(page.locator('.auth2-title')).toHaveText(unavailable ? 'Continue with your draft' : 'Your job draft is saved');
       const redirect = await page.evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('redirect'));
-      expect(redirect).toMatch(/^post-job\?/);
-      const params = new URLSearchParams(redirect.split('?')[1]);
-      expect(params.get('draft_budget')).toBe(amount || null);
-      const description = params.get('draft_description');
+      expect(redirect).toMatch(/^post-job\?draft_ref=[a-f0-9]{32}$/);
       if (enteredBudget.trim()) expect(description).toContain(`Budget preference (review before publishing):\n${enteredBudget.trim()}`);
       else expect(description).not.toContain('Budget preference');
       const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ghh_guided_task_draft')));

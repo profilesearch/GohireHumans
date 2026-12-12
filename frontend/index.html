@@ -255,6 +255,7 @@
   <div id="toasts" class="toast-container" role="status" aria-live="polite"></div>
   <script src="/config.js"></script>
   <script src="/product-clips.js" defer></script>
+  <script src="/guest-composer.js?v=1"></script>
   <script>
 // ============================================================
 // GoHireHumans SPA — Two-Sided Marketplace
@@ -999,52 +1000,27 @@ function createGuidedTaskDraft() {
     return;
   }
   setGuidedTaskIntakeError();
-  const description = [
-    task ? `What needs to be done:\n${task}` : '',
-    helper ? `Type of human or agent needed:\n${helper}` : '',
-    deliverable ? `Suggested deliverable/result:\n${deliverable}` : '',
-    budget ? `Budget preference (review before publishing):\n${budget}` : '',
-    'Please review this draft and edit the scope before publishing. Nothing is submitted until you post the listing.'
-  ].filter(Boolean).join('\n\n');
-  const params = new URLSearchParams();
-  if (task) params.set('draft_title', task.slice(0, 100));
-  if (description) params.set('draft_description', description);
-  if (helper) params.set('draft_skills', helper);
-  const numericBudget = parseFixedUsdDraftBudget(budget);
-  if (numericBudget) params.set('draft_budget', numericBudget);
-  try {
-    sessionStorage.setItem('ghh_guided_task_draft', JSON.stringify({
-      title: task.slice(0, 100),
-      description,
-      required_skills: helper,
-      budget_amount: numericBudget || '',
-      budget_type: 'fixed'
-    }));
-  } catch (_) {}
-  trackEvent('first_task_draft_completed', {
-    source: 'homepage_guided_task_intake',
-    has_task: Boolean(task),
-    has_helper: Boolean(helper),
-    has_deliverable: Boolean(deliverable),
-    has_budget: Boolean(budget)
-  });
-  trackEvent('guided_task_draft_created', {
-    source: 'homepage_guided_task_intake',
-    has_task: Boolean(task),
-    has_helper: Boolean(helper),
-    has_deliverable: Boolean(deliverable),
-    has_budget: Boolean(budget)
-  });
-  navigate('#/post-job' + (params.toString() ? '?' + params.toString() : ''));
+  const timing = document.getElementById('guided-task-timing').value.trim();
+  guestComposer.preview({task, helper, deliverable, timing, budget});
+  const flags = { source: 'homepage_guided_task_intake', has_task: Boolean(task),
+    has_helper: Boolean(helper), has_deliverable: Boolean(deliverable), has_budget: Boolean(budget) };
+  trackEvent('first_task_draft_completed', flags);
+  trackEvent('guided_task_draft_created', flags);
 }
 function getStoredGuidedTaskDraft() {
   try {
     const raw = sessionStorage.getItem('ghh_guided_task_draft');
-    if (!raw) return {};
-    return JSON.parse(raw) || {};
+    const draft = JSON.parse(raw);
+    // Only legacy drafts may prefill a bare post route.
+    return draft && !('ref' in draft) ? draft : {};
   } catch (_) { return {}; }
 }
+function draftForRoute(query) {
+  if (!query.has('draft_ref')) return getStoredGuidedTaskDraft();
+  return window.guestComposer?.resolve(query) || {};
+}
 function clearStoredGuidedTaskDraft() {
+  window.guestComposer?.forget();
   try { sessionStorage.removeItem('ghh_guided_task_draft'); } catch (_) {}
 }
 function postServiceIntent(source = 'homepage_worker_agent_router') {
@@ -1409,7 +1385,9 @@ function landingPreviewCards(services) {
 
 function focusGuestTask() {
   toggleMobileMenu(false);
+  document.getElementById('task-preview')?.remove();
   const field = document.getElementById('guided-task-need');
+  field.closest('.lp-guided-intake').hidden = false;
   field.focus({preventScroll:true});
   field.labels[0].scrollIntoView({block:innerWidth < 960 ? 'start' : 'nearest'});
 }
@@ -1435,7 +1413,7 @@ async function renderLanding() {
               <div class="lp-guided-intake" id="guided-task-intake">
                 <div>
                   <h3>Build a task draft</h3>
-                  <p>Describe it in one sentence. Posting is free and needs no card. Sign in or create a free account to review and post; nothing is published until you post.</p>
+                  <p>Describe it in one sentence. Preview without signing in. Posting is free and needs no card; nothing is published until you post.</p>
                 </div>
                 <div class="lp-guided-fields">
                   <div class="form-group lp-guided-field-wide">
@@ -1443,7 +1421,7 @@ async function renderLanding() {
                     <textarea class="textarea" id="guided-task-need" rows="3" onfocus="markGuidedTaskIntakeStart('what_needs_to_be_done')" oninput="handleGuidedTaskNeedInput(this)" aria-describedby="guided-task-error" aria-invalid="false" placeholder="Example: test my landing-page signup flow"></textarea>
                     <div id="guided-task-error" class="form-error" role="alert" hidden></div>
                   </div>
-                  <button class="btn btn-primary lp-guided-field-wide" onclick="trackEvent('first_task_wizard_review_draft_click',{source:'homepage_guided_task_intake'});createGuidedTaskDraft()">Build my draft</button>
+                  <button class="btn btn-primary lp-guided-field-wide" onclick="trackEvent('first_task_wizard_review_draft_click',{source:'homepage_guided_task_intake'});createGuidedTaskDraft()">Preview my draft</button>
                   <details class="lp-guided-field-wide lp-guided-optional">
                     <summary>Add details (optional)</summary>
                     <div class="lp-guided-fields">
@@ -1452,11 +1430,15 @@ async function renderLanding() {
                         <input class="input" id="guided-task-helper" onfocus="markGuidedTaskIntakeStart('human_or_agent_needed')" placeholder="Example: website tester">
                       </div>
                       <div class="form-group">
-                        <label class="label" for="guided-task-deliverable">Desired result</label>
+                        <label class="label" for="guided-task-deliverable">Desired result or evidence</label>
                         <input class="input" id="guided-task-deliverable" onfocus="markGuidedTaskIntakeStart('suggested_deliverable')" placeholder="Example: notes plus screenshots">
                       </div>
-                      <div class="form-group lp-guided-field-wide">
-                        <label class="label" for="guided-task-budget">Budget range</label>
+                      <div class="form-group">
+                        <label class="label" for="guided-task-timing">Timing</label>
+                        <input class="input" id="guided-task-timing" onfocus="markGuidedTaskIntakeStart('timing')" placeholder="Within 3 days of hire">
+                      </div>
+                      <div class="form-group">
+                        <label class="label" for="guided-task-budget">Budget range or payout (USD)</label>
                         <input class="input" id="guided-task-budget" onfocus="markGuidedTaskIntakeStart('suggested_budget_range')" placeholder="Example: $20–$50 fixed">
                       </div>
                     </div>
@@ -2700,11 +2682,11 @@ function renderAuth(mode) {
   const isPostJobRedirect = redirect === 'post-job' || redirect.startsWith('post-job?');
   // "Draft saved" only for a real draft (prefill or stored).
   const redirectQuery = new URLSearchParams(redirect.split('?')[1] || '');
-  const storedDraft = getStoredGuidedTaskDraft();
+  const storedDraft = draftForRoute(redirectQuery);
   const hasSavedJobDraft = isPostJobRedirect && (
     ['draft_title', 'draft_description', 'draft_skills', 'draft_budget', 'template'].some(k => (redirectQuery.get(k) || '').trim())
     || Boolean(String(storedDraft.title || '').trim() || String(storedDraft.description || '').trim()));
-  const authTitle = hasSavedJobDraft ? 'Your job draft is saved' : isPostJobRedirect ? 'Sign in to post a task' : (isLogin ? 'Welcome back' : 'Join GoHireHumans');
+  const authTitle = storedDraft.memoryOnly ? 'Continue with your draft' : hasSavedJobDraft ? 'Your job draft is saved' : isPostJobRedirect ? 'Sign in to post a task' : (isLogin ? 'Welcome back' : 'Join GoHireHumans');
   const authSubtitle = hasSavedJobDraft
     ? 'Sign in or create a free account to review it. Nothing has been posted or charged.'
     : (isLogin ? 'Sign in to your account' : (redirect ? 'Create an account to continue your selected task or application.' : 'Request QA, browse services, or offer your skills — free to join.'));
@@ -3256,7 +3238,7 @@ async function renderPostJob() {
   if (!isCurrent()) return;
   const query = getQuery();
   const templateDraft = getTaskDraftTemplate(query.get('template')) || {};
-  const storedGuidedDraft = getStoredGuidedTaskDraft();
+  const storedGuidedDraft = draftForRoute(query);
   const draft = {
     ...storedGuidedDraft,
     ...templateDraft,

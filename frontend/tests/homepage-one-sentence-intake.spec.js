@@ -32,16 +32,18 @@ test.afterEach(() => {
 });
 
 async function resumeStoredDraft(page) {
+  await expect(page.locator('#task-preview')).toBeVisible({ timeout: 900 });
+  await page.getByRole('button', { name: 'Continue to sign in' }).click();
   await expect(page.locator('.auth2-title')).toHaveText('Your job draft is saved');
   const redirect = await page.evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('redirect'));
-  expect(redirect).toMatch(/^post-job\?/);
+  expect(redirect).toMatch(/^post-job\?draft_ref=[a-f0-9]{32}$/);
   // Synthetic session state only; no account creation or auth submission.
   await page.evaluate(() => saveSession('intake-test-only', { id: 501, name: 'Intake Tester', role: 'employer' }));
   await page.goto('/#/' + redirect);
   await expect(page.locator('#job-title')).toBeEditable();
 }
 
-function draftButton(page) { return page.locator('#guided-task-intake').getByRole('button', { name: 'Build my draft', exact: true }); }
+function draftButton(page) { return page.locator('#guided-task-intake').getByRole('button', { name: 'Preview my draft', exact: true }); }
 
 test('one sentence survives the auth handoff into an editable post-job draft', async ({ page }) => {
   const task = 'Check my signup flow and report confusing steps';
@@ -153,7 +155,7 @@ test('phone: tapping Describe your task leaves the question, box and draft butto
       const nav = document.querySelector('.lp-nav').getBoundingClientRect().bottom;
       const card = document.getElementById('guided-task-intake');
       const parts = [card.querySelector('label[for=guided-task-need]'), card.querySelector('#guided-task-need'),
-        [...card.querySelectorAll('button')].find(b => b.innerText.trim() === 'Build my draft')];
+        [...card.querySelectorAll('button')].find(b => b.innerText.trim() === 'Preview my draft')];
       return parts.every(el => { const r = el.getBoundingClientRect(); return r.top >= nav && r.bottom <= innerHeight - 300; });
     }), { timeout: 3000 }).toBe(true);
   }
@@ -209,4 +211,45 @@ test('narrow phone: one task field and action before fees, including at text zoo
       expect(box.x + box.width).toBeLessThanOrEqual(320);
     }
   }
+});
+
+test('preview shows the actual brief and edits survive registration without sharing the text', async ({ page }) => {
+  const task = 'PrivateCanary <img src=x> & 50% #?';
+  const field = page.locator('#guided-task-need');
+  const preview = page.locator('#task-preview');
+  await field.fill(task);
+  await field.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(preview.getByRole('heading')).toBeFocused({ timeout: 1200 });
+  await expect(page).toHaveURL(/\/$/);
+  await expect(preview.locator('img')).toHaveCount(0);
+  for (const part of [task, 'Outcome', 'Evidence', 'Timing', 'Proposed payout', 'Nothing has been posted']) {
+    await expect(preview).toContainText(part);
+  }
+  await preview.getByRole('button', { name: 'Edit draft' }).click();
+  await expect(field).toBeFocused();
+  await field.fill(task + ' updated');
+  await page.locator('#guided-task-deliverable').fill('EvidenceCanary');
+  await page.locator('#guided-task-timing').fill('TimingCanary');
+  await page.locator('#guided-task-budget').fill('36.25');
+  await draftButton(page).click();
+  const description = await preview.locator('.draft-description').textContent();
+  for (const part of ['updated', 'EvidenceCanary', 'TimingCanary']) expect(description).toContain(part);
+  await expect(preview).toContainText('$36.25');
+  await preview.getByRole('button', { name: 'Continue to sign in' }).click();
+  await expect(page.locator('.auth2-title')).toHaveText('Your job draft is saved');
+  await page.locator('.auth2-toggle a').click();
+  await expect(page).toHaveURL(/#\/register\?redirect=post-job%3Fdraft_ref%3D[a-f0-9]{32}$/);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, intakeEvents, window.dataLayer]))).not.toContain('Canary');
+  await page.reload();
+  await expect(page.locator('.auth2-title')).toHaveText('Your job draft is saved');
+  await page.evaluate(() => {
+    saveSession('intake-test-only', { id: 501, name: 'Intake Tester', role: 'employer' });
+    navigate(consumeAuthIntent());
+  });
+  await expect(page).toHaveURL(/#\/post-job\?draft_ref=[a-f0-9]{32}$/);
+  await expect(page.locator('#job-title')).toHaveValue(task + ' updated');
+  await expect(page.locator('#job-description')).toHaveValue(description);
+  await expect(page.locator('#jobBudgetAmount')).toHaveValue('36.25');
+  await expect(page.locator('#postJobSubmitBtn')).toBeVisible();
 });

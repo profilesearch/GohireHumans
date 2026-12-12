@@ -74,8 +74,8 @@ class HomepageOneSentenceIntakeTests(unittest.TestCase):
         self.assertEqual(details.children[0].tag, "summary")
         self.assertEqual(details.children[0].text, "Add details (optional)")
         optional = {node.attrs.get("id") for node in details.descendants() if node.tag == "input"}
-        self.assertEqual(optional, {"guided-task-helper", "guided-task-deliverable", "guided-task-budget"})
-        for identifier, handler in [("helper", "human_or_agent_needed"), ("deliverable", "suggested_deliverable"), ("budget", "suggested_budget_range")]:
+        self.assertEqual(optional, {"guided-task-helper", "guided-task-deliverable", "guided-task-budget", "guided-task-timing"})
+        for identifier, handler in [("helper", "human_or_agent_needed"), ("deliverable", "suggested_deliverable"), ("budget", "suggested_budget_range"), ("timing", "timing")]:
             field = self.by_id("guided-task-" + identifier)
             self.assertEqual(field.attrs["onfocus"], f"markGuidedTaskIntakeStart('{handler}')")
             self.assertNotIn("required", field.attrs)
@@ -85,7 +85,7 @@ class HomepageOneSentenceIntakeTests(unittest.TestCase):
         siblings = group.parent.children
         button = siblings[siblings.index(group) + 1]
         self.assertEqual(button.tag, "button")
-        self.assertEqual(button.text, "Build my draft")
+        self.assertEqual(button.text, "Preview my draft")
         self.assertIn("first_task_wizard_review_draft_click", button.attrs["onclick"])
         self.assertIn("createGuidedTaskDraft()", button.attrs["onclick"])
         self.assertEqual(siblings[siblings.index(button) + 1].tag, "details")
@@ -115,8 +115,9 @@ class HomepageOneSentenceIntakeTests(unittest.TestCase):
         self.assertIn(".focus()", guard[1])
         self.assertIn("return;", guard[1])
         self.assertIn("trackEvent('first_task_draft_empty_blocked', { source: 'homepage_guided_task_intake' })", guard[1])
-        self.assertLess(guard.end(), draft.index("sessionStorage.setItem('ghh_guided_task_draft'"))
-        self.assertLess(guard.end(), draft.index("navigate('#/post-job'"))
+        self.assertLess(guard.end(), draft.index("guestComposer.preview("))
+        self.assertNotIn("navigate(", draft)
+        self.assertNotIn("URLSearchParams", draft)
         self.assertNotIn("first_task_blank_form_opened", draft)
 
     def test_need_entered_event_is_deduped_without_user_text(self):
