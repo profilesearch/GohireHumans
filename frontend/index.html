@@ -1457,6 +1457,14 @@ async function renderLanding() {
 
         <section class="lp-compact-section" data-home-section="start" aria-labelledby="home-start-heading">
           <div class="lp-section-inner">
+            <aside class="task-example" aria-label="Illustrative website QA report">
+              <div><h2>Website signup · Illustrative example</h2>
+              <p><strong>Input:</strong> A signup URL and the steps to reach the dashboard.</p>
+              <p><strong>Output:</strong> “Signup worked, but the confirmation email didn’t explain what to do next.”</p>
+              <p><strong>Acceptance check:</strong> Notes cover each step, with screenshots of anything broken.</p></div>
+              <div><button class="btn btn-secondary" onclick="guestComposer.example()">Use this example</button>
+              <a href="/examples/sample-deliverables.html" onclick="trackEvent('homepage_sample_deliverables_click',{source:'homepage_start_resources'})">Sample deliverables</a></div>
+            </aside>
             <div class="section-head">
               <div class="lp-section-label">Start here</div>
               <h2 id="home-start-heading" class="lp-section-head">What do you need help with?</h2>
@@ -1478,7 +1486,7 @@ async function renderLanding() {
             </div>
             <div class="lp-market-discovery lp-start-resources">
               <p><a href="/request-any-task.html" onclick="trackEvent('homepage_request_any_task_click',{source:'homepage_start_resources'})">Describe any task you need a human to do or check →</a> <a href="/ideas.html" onclick="trackEvent('homepage_task_ideas_click',{source:'homepage_start_resources'})">Browse task ideas →</a></p>
-              <p><a href="/examples/sample-deliverables.html" onclick="trackEvent('homepage_sample_deliverables_click',{source:'homepage_start_resources'})">Sample deliverables</a> · <a href="/proof-packs.html" onclick="trackEvent('homepage_proof_packs_click',{source:'homepage_start_resources'})">Proof-pack format</a></p>
+              <p><a href="/proof-packs.html" onclick="trackEvent('homepage_proof_packs_click',{source:'homepage_start_resources'})">Proof-pack format</a></p>
             </div>
           </div>
         </section>

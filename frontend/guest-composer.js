@@ -21,7 +21,7 @@ window.guestComposer = (() => {
     if (editor) {
       document.getElementById('task-preview')?.remove();
       editor.querySelector('.draft-recovery')?.remove();
-      editor.querySelectorAll('input, textarea').forEach(el => { el.value = ''; });
+      fill({});
       editor.querySelector('details').open = false;
       editor.hidden = false;
       setGuidedTaskIntakeError();
@@ -74,7 +74,25 @@ window.guestComposer = (() => {
     if (query.size === 1 && draft && draft.ref === query.get('draft_ref')) return draft;
   }
 
+  function fill({task, helper, deliverable, timing, budget, category}) {
+    for (const [id, value] of Object.entries({need:task, helper, deliverable, timing, budget})) {
+      document.getElementById('guided-task-' + id).value = value || '';
+    }
+    card().dataset.category = category || '';
+    setGuidedTaskIntakeError();
+  }
+
+  function example() {
+    const sample = getTaskDraftTemplate('website_qa');
+    fill({ task: sample.title, helper: sample.required_skills, category: sample.category,
+      budget: sample.budget_amount, deliverable: 'Test the URL I provide from signup through email confirmation to the dashboard. Return notes for each step and screenshots of anything broken.' });
+    card().querySelector('details').open = true;
+    trackEvent('first_task_template_selected', { source: 'homepage_sample', template: 'website_qa' });
+    focusGuestTask();
+  }
+
   function preview(input) {
+    input.category = card().dataset.category;
     const { task, helper, deliverable, timing, budget } = input;
     const description = [
       task && `Outcome:\n${task}`,
@@ -83,7 +101,7 @@ window.guestComposer = (() => {
       timing && `Timing:\n${timing}`,
       budget && `Budget preference (review before publishing):\n${budget}`
     ].filter(Boolean).join('\n\n');
-    const draft = save({ input, title: (task || deliverable).replace(/\s+/g, ' ').slice(0, 100),
+    const draft = save({ input, category: input.category, title: (task || deliverable).replace(/\s+/g, ' ').slice(0, 100),
       description, required_skills: helper, budget_amount: parseFixedUsdDraftBudget(budget), budget_type: 'fixed' });
     mount();
     show(draft);
@@ -99,10 +117,7 @@ window.guestComposer = (() => {
     actions.firstElementChild.onclick = () => {
       const draft = current();
       if (!draft?.input) return;
-      const { task, helper, deliverable, timing, budget } = draft.input;
-      for (const [id, value] of Object.entries({need:task, helper, deliverable, timing, budget})) {
-        document.getElementById('guided-task-' + id).value = value || '';
-      }
+      fill(draft.input);
       show(draft);
     };
     actions.lastElementChild.onclick = () => clear();
@@ -142,5 +157,5 @@ window.guestComposer = (() => {
   }
 
   window.addEventListener('pageshow', current);
-  return { preview, resolve, forget, mount };
+  return { preview, resolve, forget, mount, example };
 })();

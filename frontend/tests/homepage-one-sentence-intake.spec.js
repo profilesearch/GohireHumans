@@ -322,3 +322,23 @@ test('wrong or mixed reference never pre-fills; signed-in templates and blank po
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
 });
+
+test('illustrative signup check precedes the chooser and prefills an editable task in one tap', async ({ page }) => {
+  const example = page.locator('.task-example');
+  await expect(example).toBeVisible({ timeout: 900 });
+  expect((await example.boundingBox()).y).toBeLessThan((await page.locator('#home-start-heading').boundingBox()).y);
+  for (const part of ['Illustrative', 'Input', 'Output', 'Acceptance check']) await expect(example).toContainText(part);
+  await expect(example.locator('a')).toHaveAttribute('href', '/examples/sample-deliverables.html');
+  await example.getByRole('button', { name: 'Use this example' }).click();
+  await expect(page.locator('#guided-task-need')).toBeFocused();
+  await expect(page.locator('#guided-task-need')).toHaveValue(/Test my website signup flow/);
+  await expect(page.locator('#guided-task-deliverable')).toHaveValue(/screenshots/);
+  await expect(page.locator('#guided-task-budget')).toHaveValue('35');
+  await page.locator('#guided-task-timing').fill('In 2 days');
+  await draftButton(page).click();
+  await expect(page.locator('#task-preview')).toContainText('In 2 days');
+  await resumeStoredDraft(page);
+  await expect(page.locator('#job-title')).toHaveValue('Test my website signup flow');
+  await expect(page.locator('select[name=category]')).toHaveValue('testing');
+  await expect(page.locator('#jobBudgetAmount')).toHaveValue('35');
+});
