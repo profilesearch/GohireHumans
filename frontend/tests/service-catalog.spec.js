@@ -147,3 +147,20 @@ test('a legacy page is not a census; unknown availability and malformed reviews 
   await expect(page.locator('.svc-card')).toContainText('Review history unavailable');
   await expect(page.locator('.svc-card')).not.toContainText(/★|New listing/);
 });
+
+for (const [provider, fulfillment, expected] of [
+  ['ai', 'manual', 'Human-managed AI'], ['ai', 'api', 'Automated via API'],
+  ['human', 'manual', 'Manual'], ['ai', 'unknown', null],
+]) {
+  test(`provider ${provider} and fulfillment ${fulfillment} are separate on preview, card and detail`, async ({ page }) => {
+    const item = { ...service, provider_type: provider, fulfillment_type: fulfillment };
+    await fixture(page, () => ({ total: 1, listing_count: 1, accepting_count: 1, services: [item] }), item);
+    for (const [url, selector] of [['/', '.lp-feed-card'], ['/#/services', '.svc-card'], ['/#/services/3925', '.detail-page']]) {
+      await page.goto(url);
+      const card = page.locator(selector).first();
+      await expect(card.locator('.badge-' + provider)).toHaveText(provider === 'human' ? 'Human service' : 'AI service');
+      if (expected) expect(await card.innerText()).toContain('Fulfillment: ' + expected);
+      else expect(await card.innerText()).not.toMatch(/Human-managed AI|Automated via API/);
+    }
+  });
+}

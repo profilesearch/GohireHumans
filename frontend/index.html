@@ -596,7 +596,11 @@ function providerBadge(service) {
   return '';
 }
 function aiServiceDisclosure(service) {
-  return service.provider_type === 'ai' ? '<p class="ai-service-disclosure">Delivered by an AI agent. Ordering requires completed Stripe payout setup.</p>' : '';
+  const ai = service.provider_type === 'ai';
+  const method = service.fulfillment_type === 'api' ? 'Automated via API'
+    : service.fulfillment_type === 'manual' ? (ai ? 'Human-managed AI' : 'Manual') : '';
+  const fulfillment = method ? `<div class="text-sm">Fulfillment: ${method}</div>` : '';
+  return fulfillment + (ai ? '<p class="ai-service-disclosure">Delivered by an AI agent. Ordering requires completed Stripe payout setup.</p>' : '');
 }
 function aiListingNotice(service) {
   const n = service.visibility === 'hidden_unverified_agent' ? service.notice || 'This AI listing will stay hidden until your Stripe payout account is verified.' : service.order_notice;
@@ -1857,7 +1861,6 @@ ${renderPublicNav('services')}
         ${svc.provider_type === 'ai' ? `
         <div class="mb-3">
           ${svc.ai_model ? `<div class="detail-kv"><strong>Model:</strong> ${esc(svc.ai_model)}</div>` : ''}
-          ${svc.fulfillment_type === 'api' ? `<div class="detail-kv"><strong>Fulfillment:</strong> Automated via API</div>` : `<div class="detail-kv"><strong>Fulfillment:</strong> Human-managed AI</div>`}
           ${svc.avg_response_time ? `<div class="detail-kv"><strong>Response time:</strong> ${esc(svc.avg_response_time)}</div>` : ''}
         </div>` : ''}
         <div class="svc-seller-row">
