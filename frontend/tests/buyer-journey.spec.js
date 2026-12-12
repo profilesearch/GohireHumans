@@ -104,3 +104,59 @@ for (const source of ['inbox', 'notification link', 'digest']) {
     expect(errors).toEqual([]);
   });
 }
+
+test('shortlist uses server suggestions and takes a buyer from missing card to explicit confirmation', async ({ page }) => {
+  let ready = false;
+  const hires = [];
+  const { calls, errors, writes } = await sandbox(page, (path, request) => {
+    if (path === '/jobs/42') return job;
+    if (path === '/jobs/42/applications') return [
+      { ...applicant, id: 9, worker_name: 'Lee', suggested_rank: 2 },
+      { ...applicant, id: 5, worker_name: 'Jo', worker_payout_ready: false, suggested_rank: null }, applicant,
+    ];
+    if (path === '/payments/status') return { employer_ready: ready, worker_ready: false };
+    if (path === '/jobs/42/hire') { hires.push(request.postDataJSON()); return { id: 11 }; }
+  });
+  await page.goto('/#/jobs/42/applicants');
+  await authenticate(page);
+  await expect(page.locator('.applicant-name')).toHaveText(['Sam', 'Lee', 'Jo']);
+  await expect(page.locator('.applicant').first()).toContainText('Suggested #1');
+  await expect(page.locator('.applicant').first()).toContainText('Detailed message');
+  await expect(page.locator('.applicant').last()).not.toContainText('Suggested');
+  await expect(page.getByText(/payout setup is not a skills check/i)).toBeVisible();
+  const hire = page.locator('.applicant').first().getByRole('button', { name: 'Hire', exact: true });
+  await hire.click();
+  await page.getByRole('button', { name: 'Set Up Payment', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Back to applicants' })).toHaveAttribute('href', '#/jobs/42/applicants');
+  // A card becomes available while the buyer is on Payments. Always re-read before confirmation.
+  ready = true;
+  await page.getByRole('link', { name: 'Back to applicants' }).click();
+  await hire.click();
+  await expect(page.locator('#hire-total')).toHaveText('$26.00');
+  await expect(page.locator('.modal-intro')).toContainText('Sam');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(writes()).toEqual(['/auth/login']);
+  await hire.click();
+  await page.getByRole('button', { name: 'Confirm & Fund Payment' }).click();
+  await expect(page).toHaveURL(/#\/orders$/);
+  expect(hires).toEqual([{ application_id: 23, milestones: [{ description: 'Full project completion', amount: 25 }] }]);
+  expect(calls.filter(c => c.path.endsWith('/applications'))).toHaveLength(2);
+  expect(writes()).toEqual(['/auth/login', '/jobs/42/hire']);
+  expect(errors).toEqual([]);
+});
+
+test('no applicants, none ready, and no remaining candidates are distinct', async ({ page }) => {
+  let applicants = [];
+  const { writes } = await sandbox(page, path => ({ '/jobs/42': job, '/jobs/42/applications': applicants })[path]);
+  await page.goto('/#/jobs/42/applicants');
+  await authenticate(page);
+  await expect(page.getByText(/wait for applications/i)).toBeVisible();
+  applicants = [{ ...applicant, worker_payout_ready: false, suggested_rank: null }];
+  await page.reload();
+  await expect(page.locator('.app-notice')).toContainText('payout setup');
+  applicants = [{ ...applicant, status: 'withdrawn', suggested_rank: null }];
+  await page.reload();
+  await expect(page.locator('.app-notice')).toContainText('No active applicants');
+  await expect(page.getByRole('button', { name: 'Hire', exact: true })).toHaveCount(0);
+  expect(writes()).toEqual(['/auth/login']);
+});
