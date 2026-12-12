@@ -18,6 +18,7 @@ async function sandbox(page, respond) {
     const path = url.pathname.slice('/fixture'.length), method = req.method();
     calls.push({ path, method });
     const json = await respond(path, req);
+    if (json === 'response_lost') return route.abort('failed');
     if (json) return route.fulfill({ json });
     if (path === '/auth/register' || path === '/auth/login') return route.fulfill({ json: { ...buyer, token: 'synthetic' } });
     if (method !== 'GET') return route.abort();
@@ -191,5 +192,81 @@ test('buyer order list, dashboard and details distinguish delivery, review and r
     }
   }
   expect(writes()).toEqual(['/auth/login']);
+  expect(errors).toEqual([]);
+});
+
+test('local buyer sandbox: card cancel, failure, retry, return and lost checkout response', async ({ page }) => {
+  // Only exercise the live-mode *branch* with a synthetic processor. Nothing leaves this page.
+  await page.addInitScript(() => {
+    window.accountTypes = [];
+    window.ghhSetAccountType = type => accountTypes.push(type);
+    let confirms = 0;
+    window.Stripe = () => ({
+      elements: () => ({ create: () => ({
+        on(event, fn) { if (event === 'ready') this.ready = fn; }, mount() { this.ready(); }, destroy() {},
+      }) }),
+      confirmCardSetup: async () => ++confirms === 1 ? { error: { message: 'PRIVATE_ERROR' } }
+        : { setupIntent: { status: 'succeeded', payment_method: 'pm_LOCAL_ONLY' } },
+    });
+  });
+  const confirmed = [], commands = [];
+  const { errors, calls } = await sandbox(page, (path, req) => {
+    if (path === '/services/51') return service;
+    if (path === '/payments/status') return { employer_ready: confirmed.length === 1, worker_ready: false };
+    if (path === '/payments/setup-employer') return { client_secret: 'LOCAL_ONLY', publishable_key: 'pk_live_LOCAL_ONLY' };
+    if (path === '/payments/confirm-setup-employer') { confirmed.push(req.postDataJSON()); return { ok: true }; }
+    if (path === '/services/51/quote') return { service_id: 51, pricing_type: 'fixed', currency: 'usd', hours: null,
+      base_amount_cents: 2500, processing_fee_cents: 75, platform_fee_cents: 25, total_charge_cents: 2600, quote_token: 'f'.repeat(64) };
+    if (path === '/services/51/order') {
+      commands.push(req.postDataJSON());
+      return commands.length === 1 ? 'response_lost' : { id: 93 };
+    }
+    if (path === '/orders/93') return { id: 93, status: 'in_progress', employer_id: buyer.id, worker_id: 7 };
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const events = name => page.evaluate(name => dataLayer.filter(e => e[1] === name).map(e => e[2]), name);
+  await page.goto('/#/services/51');
+  await button('Order This Service').click();
+  await authenticate(page);
+  await button('Order This Service').click();
+  await button('Set Up Payment').click();
+  await button('Set Up Payment Method').click();
+  await button('Cancel').click();
+  expect(await events('employer_payment_setup_cancelled')).toEqual([{ stage: 'cancelled', reason: 'user_cancelled', mode: 'live' }]);
+  await button('Set Up Payment Method').click();
+  await button('Save payment method').click();
+  await expect(button('Save payment method')).toBeEnabled();
+  expect(await events('employer_payment_setup_failed')).toEqual([{ stage: 'failed', reason: 'stripe_confirm_error', mode: 'live' }]);
+  expect(confirmed).toEqual([]);
+  expect(await events('employer_payment_setup_completed')).toEqual([]);
+  await button('Save payment method').click();
+  await expect(page.getByText('Payment method active')).toBeVisible();
+  expect(confirmed).toEqual([{ payment_method_id: 'pm_LOCAL_ONLY' }]);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/services\/51$/);
+  for (const cancel of [true, false]) {
+    await button('Order This Service').click();
+    await page.getByLabel('Order notes').fill('PRIVATE_NOTES');
+    await button('Review quote').click();
+    await expect(page.locator('[data-service-checkout] .fee-breakdown-total')).toContainText('$26.00');
+    expect(commands).toHaveLength(0);
+    if (cancel) await button('Cancel').click();
+  }
+  await button('Place Order').click();
+  await expect(page.locator('[data-checkout-error]')).toContainText('Retry only this exact order');
+  expect(await events('service_order_completed')).toEqual([]);
+  await page.locator('[data-close]').click();
+  await button('Order This Service').click();
+  await button('Place Order').click();
+  await expect(page).toHaveURL(/#\/orders\/93$/);
+  await expect(page.locator('.buyer-next')).toContainText('Wait for delivery');
+  expect(commands).toHaveLength(2);
+  expect(commands[0].idempotency_key).toBeTruthy();
+  expect(commands[1]).toEqual(commands[0]);
+  expect(calls.filter(c => c.path.endsWith('/quote'))).toHaveLength(2);
+  expect(await page.evaluate(() => accountTypes)).toEqual(['human']);
+  expect(await events('employer_payment_setup_completed')).toHaveLength(1);
+  expect(await events('service_order_completed')).toEqual([expect.objectContaining({ order_id: '93', service_id: '51' })]);
+  expect(JSON.stringify(await page.evaluate(() => dataLayer))).not.toMatch(/PRIVATE_|LOCAL_ONLY|example.invalid|glossary/);
   expect(errors).toEqual([]);
 });
