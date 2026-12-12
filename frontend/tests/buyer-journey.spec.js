@@ -270,3 +270,21 @@ test('local buyer sandbox: card cancel, failure, retry, return and lost checkout
   expect(JSON.stringify(await page.evaluate(() => dataLayer))).not.toMatch(/PRIVATE_|LOCAL_ONLY|example.invalid|glossary/);
   expect(errors).toEqual([]);
 });
+
+test('storage-only service return keeps untrusted long names inside mobile auth', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const title = '<img src=x>' + 'a'.repeat(110);
+  await page.addInitScript(() => sessionStorage.setItem('ghh_auth_intent', 'services/51'));
+  const { errors, writes } = await sandbox(page, path => path === '/services/51' && { ...service, title });
+  await page.goto('/#/login');
+  for (const mode of ['login', 'register']) {
+    if (mode === 'register') await page.locator('.auth2-toggle a').click();
+    await expect(page.locator('#auth-service')).toHaveText(title, { timeout: 2000 });
+    await expect(page.locator('.auth2-sub img')).toHaveCount(0);
+    expect(await page.locator('.auth2-sub').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  await authenticate(page, true);
+  await expect(page).toHaveURL(/#\/services\/51$/);
+  expect(writes()).toEqual(['/auth/register']);
+  expect(errors).toEqual([]);
+});

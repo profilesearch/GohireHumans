@@ -2696,7 +2696,10 @@ function renderAuth(mode) {
     ['draft_title', 'draft_description', 'draft_skills', 'draft_budget', 'template'].some(k => (redirectQuery.get(k) || '').trim())
     || Boolean(String(storedDraft.title || '').trim() || String(storedDraft.description || '').trim()));
   const action = isLogin ? 'Sign in' : 'Join';
-  const path = redirect.split('?')[0];
+  // Display only. Don't copy a stored destination into the URL or consume it here.
+  let destination = redirect;
+  try { destination ||= sessionStorage.getItem('ghh_auth_intent') || ''; } catch (_) {}
+  const path = destination.split('?')[0];
   const service = /^services\/(\d+)$/.exec(path);
   const job = /^jobs\/(\d+)(\/applicants)?$/.exec(path);
   let authTitle = isLogin ? 'Welcome back' : 'Join GoHireHumans';
@@ -2726,7 +2729,7 @@ function renderAuth(mode) {
         ${authHome}
         <div class="auth2-card">
           <h1 class="auth2-title">${authTitle}</h1>
-          <div class="auth2-sub">${authSubtitle}</div>
+          <div class="auth2-sub" style="overflow-wrap:anywhere">${authSubtitle}</div>
           ${GOOGLE_CLIENT_ID ? `
           <div class="auth2-google-wrap" id="google-signin-wrap" hidden>
             <div id="google-signin-btn" class="auth2-google-btn"></div>
@@ -3507,8 +3510,6 @@ async function renderJobApplicants(id) {
     shellError(err, 'my-jobs');
   }
 }
-
-
 
 // Mirror job.hiring_enabled and payout readiness; /hire re-checks before charging.
 function applicantHireAction(job, a) {
