@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
     window.intakeEvents = [];
     window.gtag = (...args) => intakeEvents.push(args);
   });
-  await page.route('**/*', route => {
+  await page.context().route('**/*', route => {
     const request = route.request(), url = new URL(request.url());
     if (!['GET', 'HEAD'].includes(request.method())) {
       mutations.push(`${request.method()} ${url.pathname}`);
@@ -252,4 +252,73 @@ test('preview shows the actual brief and edits survive registration without shar
   await expect(page.locator('#job-description')).toHaveValue(description);
   await expect(page.locator('#jobBudgetAmount')).toHaveValue('36.25');
   await expect(page.locator('#postJobSubmitBtn')).toBeVisible();
+});
+
+async function privatePreview(page) {
+  await page.locator('#guided-task-need').fill('PrivateCanary');
+  await page.getByText('Add details (optional)', { exact: true }).click();
+  await page.locator('#guided-task-timing').fill('Within two days');
+  await draftButton(page).click();
+  return page.evaluate(() => JSON.parse(sessionStorage.getItem('ghh_guided_task_draft')).ref);
+}
+
+test('reload offers explicit recovery without rendering the brief; clear invalidates the link', async ({ page }) => {
+  const ref = await privatePreview(page);
+  await page.reload();
+  await expect(page.locator('#guided-task-need')).toHaveValue('');
+  await expect(page.locator('body')).not.toContainText('PrivateCanary');
+  const recover = page.getByRole('button', { name: 'Recover draft' });
+  await expect(recover).toBeVisible({ timeout: 1000 });
+  await recover.click();
+  await expect(page.locator('#task-preview')).toContainText('PrivateCanary');
+  await page.getByRole('button', { name: 'Edit draft' }).click();
+  await expect(page.locator('#guided-task-timing')).toHaveValue('Within two days');
+  await page.getByRole('button', { name: 'Clear draft' }).click();
+  await expect(page.locator('#guided-task-need')).toHaveValue('');
+  await expect(page.locator('#guided-task-timing')).toHaveValue('');
+  expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
+  await page.goto('/#/post-job?draft_ref=' + ref);
+  await expect(page.locator('.auth2-sub')).toContainText('expired or unavailable in this tab');
+});
+
+test('private tab expiry removes a preview and its saved copy', async ({ page }) => {
+  await page.clock.install();
+  const ref = await privatePreview(page);
+  await page.clock.fastForward('31:00');
+  await expect(page.locator('body')).not.toContainText('PrivateCanary', { timeout: 1000 });
+  await expect(page.locator('#guided-task-need')).toHaveValue('');
+  expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
+  await page.goto('/#/post-job?draft_ref=' + ref);
+  await expect(page.locator('.auth2-sub')).toContainText('expired or unavailable in this tab');
+});
+
+test('copied redirect cannot recover the draft in another tab even with a cloned opener session', async ({ page, context }) => {
+  await privatePreview(page);
+  await page.getByRole('button', { name: 'Continue to sign in' }).click();
+  await expect(page.locator('.auth2-title')).toHaveText('Your job draft is saved');
+  const popup = context.waitForEvent('page');
+  await page.evaluate(() => { window.open(location.href); });
+  const other = await popup;
+  await expect(other.locator('.auth2-sub')).toContainText('expired or unavailable in this tab', { timeout: 1600 });
+  expect(await other.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
+  await other.close();
+  await page.reload();
+  await expect(page.locator('.auth2-title')).toHaveText('Your job draft is saved');
+});
+
+test('wrong or mixed reference never pre-fills; signed-in templates and blank posting stay separate', async ({ page }) => {
+  const ref = await privatePreview(page);
+  await page.evaluate(() => saveSession('intake-test-only', { id: 501, name: 'Intake Tester', role: 'employer' }));
+  for (const suffix of ['?draft_ref=wrong', '?draft_ref=' + ref + '&draft_title=forged', '']) {
+    await page.goto('/#/post-job' + suffix);
+    if (suffix) await expect(page.locator('.form-page')).toContainText('expired or unavailable in this tab', { timeout: 1000 });
+    await expect(page.locator('#job-title')).toHaveValue('');
+    await expect(page.locator('#job-description')).toHaveValue('');
+  }
+  await page.goto('/#/post-job?template=website_qa');
+  await expect(page.locator('#job-title')).toHaveValue('Test my website signup flow');
+  await page.goto('/#/post-job?draft_ref=' + ref);
+  await expect(page.locator('#job-title')).toHaveValue('PrivateCanary');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
 });

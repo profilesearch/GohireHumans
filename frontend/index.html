@@ -1015,6 +1015,7 @@ function getStoredGuidedTaskDraft() {
     return draft && !('ref' in draft) ? draft : {};
   } catch (_) { return {}; }
 }
+const unavailableDraft = 'Draft expired or unavailable in this tab. Use the original tab or start a new task.';
 function draftForRoute(query) {
   if (!query.has('draft_ref')) return getStoredGuidedTaskDraft();
   return window.guestComposer?.resolve(query) || {};
@@ -1540,6 +1541,7 @@ async function renderLanding() {
       </div>
       ${publicFooter()}
     </div>`;
+  window.guestComposer?.mount();
   window.initProductClips?.();
 
   if (getQuery().has('compose')) requestAnimationFrame(() => { if (isCurrent()) focusGuestTask(); });
@@ -2683,11 +2685,12 @@ function renderAuth(mode) {
   // "Draft saved" only for a real draft (prefill or stored).
   const redirectQuery = new URLSearchParams(redirect.split('?')[1] || '');
   const storedDraft = draftForRoute(redirectQuery);
-  const hasSavedJobDraft = isPostJobRedirect && (
+  const missingDraft = isPostJobRedirect && redirectQuery.has('draft_ref') && !storedDraft.ref;
+  const hasSavedJobDraft = isPostJobRedirect && !missingDraft && (
     ['draft_title', 'draft_description', 'draft_skills', 'draft_budget', 'template'].some(k => (redirectQuery.get(k) || '').trim())
     || Boolean(String(storedDraft.title || '').trim() || String(storedDraft.description || '').trim()));
   const authTitle = storedDraft.memoryOnly ? 'Continue with your draft' : hasSavedJobDraft ? 'Your job draft is saved' : isPostJobRedirect ? 'Sign in to post a task' : (isLogin ? 'Welcome back' : 'Join GoHireHumans');
-  const authSubtitle = hasSavedJobDraft
+  const authSubtitle = missingDraft ? unavailableDraft : hasSavedJobDraft
     ? 'Sign in or create a free account to review it. Nothing has been posted or charged.'
     : (isLogin ? 'Sign in to your account' : (redirect ? 'Create an account to continue your selected task or application.' : 'Request QA, browse services, or offer your skills — free to join.'));
   document.getElementById('app').innerHTML = `
@@ -3239,7 +3242,7 @@ async function renderPostJob() {
   const query = getQuery();
   const templateDraft = getTaskDraftTemplate(query.get('template')) || {};
   const storedGuidedDraft = draftForRoute(query);
-  const draft = {
+  const draft = query.has('draft_ref') ? storedGuidedDraft : {
     ...storedGuidedDraft,
     ...templateDraft,
     title: query.get('draft_title') || templateDraft.title || storedGuidedDraft.title,
@@ -3252,6 +3255,7 @@ async function renderPostJob() {
   appShell(`
     <div class="form-page">
       <h1 class="page-title">Post a Job</h1>
+      ${query.has('draft_ref') && !draft.ref ? `<p role="alert">${unavailableDraft}</p>` : ''}
       <p class="page-desc">Describe what you need done and receive applications from skilled workers. ${HOURLY_JOB_HIRING_ENABLED ? '' : 'Fixed-price jobs only for now; hourly hiring is not available. '}Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</p>
       <div class="safety-notice">
         <div class="safety-notice-icon">${I.shield}</div>

@@ -1,7 +1,46 @@
 // One private task per tab. Only an opaque reference crosses the SPA auth boundary.
 window.guestComposer = (() => {
   const key = 'ghh_guided_task_draft';
-  let fallback;
+  let fallback, expiry;
+  const card = () => document.getElementById('guided-task-intake');
+
+  // window.open can clone sessionStorage. Never adopt a private draft from an opener.
+  try {
+    if (window.opener && performance.getEntriesByType('navigation')[0]?.type === 'navigate'
+        && JSON.parse(sessionStorage.getItem(key))?.ref) sessionStorage.removeItem(key);
+  } catch {}
+
+  function forget() {
+    clearTimeout(expiry);
+    fallback = null;
+  }
+
+  function clear(expired = false) {
+    clearStoredGuidedTaskDraft();
+    const editor = card();
+    if (editor) {
+      document.getElementById('task-preview')?.remove();
+      editor.querySelector('.draft-recovery')?.remove();
+      editor.querySelectorAll('input, textarea').forEach(el => { el.value = ''; });
+      editor.querySelector('details').open = false;
+      editor.hidden = false;
+      setGuidedTaskIntakeError();
+      if (!expired) focusGuestTask();
+    }
+    if (expired) {
+      const subtitle = document.querySelector('.auth2-sub');
+      if (subtitle && getQuery().get('redirect')?.startsWith('post-job?draft_ref=')) {
+        document.querySelector('.auth2-title').textContent = 'Sign in to post a task';
+        subtitle.textContent = 'Your draft expired. Start a new task on the homepage.';
+      }
+      toast('Your private draft expired.', 'info');
+    }
+  }
+
+  function schedule(draft) {
+    clearTimeout(expiry);
+    expiry = setTimeout(() => current(), draft.expiresAt - Date.now());
+  }
 
   function save(fields) {
     const ref = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -14,6 +53,7 @@ window.guestComposer = (() => {
       draft.memoryOnly = true;
       fallback = draft;
     }
+    schedule(draft);
     return draft;
   }
 
@@ -21,8 +61,11 @@ window.guestComposer = (() => {
     try {
       const draft = fallback || JSON.parse(sessionStorage.getItem(key));
       if (!draft || !/^[a-f0-9]{32}$/.test(draft.ref)) return;
-      if (Number.isFinite(draft.expiresAt) && Date.now() < draft.expiresAt) return draft;
-      clearStoredGuidedTaskDraft();
+      if (Number.isFinite(draft.expiresAt) && Date.now() < draft.expiresAt) {
+        schedule(draft);
+        return draft;
+      }
+      clear(true);
     } catch {}
   }
 
@@ -42,7 +85,28 @@ window.guestComposer = (() => {
     ].filter(Boolean).join('\n\n');
     const draft = save({ input, title: (task || deliverable).replace(/\s+/g, ' ').slice(0, 100),
       description, required_skills: helper, budget_amount: parseFixedUsdDraftBudget(budget), budget_type: 'fixed' });
+    mount();
     show(draft);
+  }
+
+  function mount() {
+    const editor = card();
+    editor.querySelector('.draft-recovery')?.remove();
+    if (!current()?.input) return;
+    const actions = document.createElement('div');
+    actions.className = 'draft-recovery';
+    actions.innerHTML = `<button class="btn btn-secondary">Recover draft</button><button class="btn btn-ghost">Clear draft</button>`;
+    actions.firstElementChild.onclick = () => {
+      const draft = current();
+      if (!draft?.input) return;
+      const { task, helper, deliverable, timing, budget } = draft.input;
+      for (const [id, value] of Object.entries({need:task, helper, deliverable, timing, budget})) {
+        document.getElementById('guided-task-' + id).value = value || '';
+      }
+      show(draft);
+    };
+    actions.lastElementChild.onclick = () => clear();
+    editor.append(actions);
   }
 
   function show(draft) {
@@ -62,7 +126,9 @@ window.guestComposer = (() => {
       <p>Nothing has been posted or charged. Sign in to finish the details and review before posting for applicants.</p>
       <p>${draft.memoryOnly ? 'Storage unavailable. Reloading will lose this draft.' : 'Private to this tab for 30 minutes.'}</p>
       <button class="btn btn-primary" type="button">Continue to sign in</button>
-      <button class="btn btn-secondary" type="button">Edit draft</button>`;
+      <button class="btn btn-secondary" type="button">Edit draft</button>
+      <button class="btn btn-ghost" type="button">Clear draft</button>`;
+    panel.querySelector('.btn-ghost').onclick = () => clear();
     panel.querySelector('.btn-primary').onclick = () => navigate('#/post-job?draft_ref=' + draft.ref);
     panel.querySelector('.btn-secondary').onclick = () => {
       card.querySelector('details').open = true;
@@ -75,5 +141,6 @@ window.guestComposer = (() => {
     heading.scrollIntoView({block: 'start'});
   }
 
-  return { preview, resolve, forget() { fallback = null; } };
+  window.addEventListener('pageshow', current);
+  return { preview, resolve, forget, mount };
 })();
