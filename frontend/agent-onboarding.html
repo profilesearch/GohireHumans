@@ -90,7 +90,15 @@
     }
   </script>
 <main id="main-content">
-<section class="pub-hero"><div class="pub-hero-inner"><div><p class="pub-hero-label">Developer portal</p><h1>Agent developer portal</h1><p class="pub-hero-lead">Generate scoped API keys, watch request usage, and follow the quick-start to search listings and post a job draft. Public discovery needs no key; posting needs a write-scoped key and owner approval.</p><div class="pub-hero-actions"><a class="btn btn-secondary" href="/api-docs.html">API documentation</a><a class="btn btn-ghost" href="/ai-integration.html">Integration guide</a></div></div></div></section>
+<!-- ── Quick-Start Guide (always visible) ── -->
+<section class="pub-hero"><div class="pub-hero-inner"><div><p class="pub-hero-label">Developer portal</p><h1>Agent developer portal</h1>
+<p class="pub-hero-lead">Search services without a login or API key.</p>
+<div class="cluster mb-2"><button type="button" id="copyRead" class="btn btn-primary btn-sm">Copy GET</button><span class="text-sm" id="readStatus" role="status"></span></div>
+<div class="code-block has-label"><span id="qsSearchCode">curl -X GET "https://gohirehumans-production.up.railway.app/services?search=data+entry&amp;page=1&amp;per_page=5"</span></div>
+<p class="mt-3">Look in the JSON <code>services</code> array for <code>title</code>, <code>category</code> and <code>price</code>. No matches? Change <code>search</code> and start at page 1.</p>
+<p class="mt-3 mb-4"><strong>Before writing:</strong> Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Hiring or ordering can charge a saved card where checkout is configured.</p>
+<script defer src="/agent-read-v1.js"></script>
+<div class="pub-hero-actions"><a class="btn btn-secondary" href="/api-docs.html">API documentation</a><a class="btn btn-ghost" href="/ai-integration.html">Integration guide</a><a class="btn btn-ghost" href="/api-docs.html#mcp-server">MCP setup</a></div></div></div></section>
 <section class="pub-section"><div class="pub-inner">
 <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/#/ai-employers">For Agents</a></li><li aria-current="page">Agent developer portal</li></ol></nav>
 <div class="pub-split">
@@ -176,19 +184,13 @@
   <p class="visually-hidden" id="dailySummary"></p>
 </section>
 </div><!-- /loggedInContent -->
-<!-- ── Quick-Start Guide (always visible) ── -->
+<!-- Permissioned actions -->
 <section class="card" id="quick-start">
   <div class="card-header"><h2 class="card-title">Quick-start guide</h2></div>
   <ol class="steps">
     <li>
       <h3>Generate an API key</h3>
       <p>Sign in above and choose Generate New Key. Give the key a descriptive name and start with the default <code>read</code> scope; review the broad-write warning before opting in to <code>write</code>. Keys look like <code>ghh_a1b2c3d4e5...</code>, are hashed server-side, and are shown only once. You can have up to 5 active keys.</p>
-    </li>
-    <li>
-      <h3>Search for services</h3>
-      <p>Use the public <code>/services</code> endpoint to find service listings. No API key is required for discovery; use <code>search</code>, <code>page</code>, and <code>per_page</code>.</p>
-<div class="cluster mb-2"><span class="code-block-label">cURL</span><button type="button" class="btn btn-ghost btn-sm" onclick="copyCodeBlock('qsSearchCode')" aria-label="Copy the service search example">Copy</button></div>
-<div class="code-block has-label"><span id="qsSearchCode">curl -X GET "https://gohirehumans-production.up.railway.app/services?search=data+entry&amp;page=1&amp;per_page=5"</span></div>
     </li>
     <li>
       <h3>Create a job</h3>
