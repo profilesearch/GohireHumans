@@ -83,3 +83,41 @@ test('narrow filtered empty board puts recovery before hiring', async ({ page })
   await expect(page.locator('#jobs-browse-layout .filter-cta')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+test.describe('job cards', () => {
+  test.use({ locale: 'en-US', timezoneId: 'America/Denver' });
+  test('requested dates do not close applications or come from prose', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-08T01:05:00-07:00'));
+    const jobs = [job, { ...job, id: 46, status: 'open', due_by: '2026-11-08' },
+      { ...job, id: 47, due_by: null, description: 'Meet November 7' },
+      { ...job, id: 48, due_by: '2026-02-31', status: 'hired' }];
+    const writes = await fixture(page, { '/jobs': { jobs, total: jobs.length } });
+    await page.goto('/#/jobs');
+    const cards = page.locator('.job-card');
+    await expect(cards.first()).toContainText('Posted 11/2/2026');
+    await expect(cards.first()).toContainText('Requested: 11/7/2026 (date passed)');
+    await expect(cards.first()).toContainText('Reviewing applications');
+    await expect(cards.nth(1)).toContainText('Receiving applications');
+    await expect(cards.nth(1)).toContainText('Requested: 11/8/2026');
+    await expect(cards.nth(1)).not.toContainText('passed');
+    for (const i of [2, 3]) await expect(cards.nth(i)).toContainText('Requested date not listed');
+    await expect(cards.nth(3).getByRole('button', { name: 'Apply now' })).toHaveCount(0);
+    await cards.first().getByRole('button', { name: 'Apply now' }).click();
+    await expect(page.getByRole('button', { name: 'Sign in to Apply' })).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+});
+
+test('board and job details explain setup and link to public eligibility before Apply', async ({ page }) => {
+  await fixture(page);
+  for (const [route, selector] of [['jobs', '.browse-page'], ['jobs/45', '.svc-order-card']]) {
+    await page.goto('/#/' + route);
+    const section = page.locator(selector);
+    const link = section.getByRole('link', { name: /supported countries/i });
+    await expect(link).toHaveAttribute('href', '/earn/get-paid-for-human-tasks.html#eligibility');
+    await expect(section).toContainText(/free Stripe payout setup/i);
+    const action = section.getByRole('button', { name: /apply/i });
+    await expect(action).toBeVisible();
+    expect((await link.boundingBox()).y).toBeLessThan((await action.boundingBox()).y);
+  }
+});

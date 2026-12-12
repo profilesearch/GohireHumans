@@ -2173,6 +2173,8 @@ async function handleOrderService(id) {
 }
 
 // JOBS BROWSE — PUBLIC
+const eligibilityLink = '<a href="/earn/get-paid-for-human-tasks.html#eligibility" target="_blank" rel="noopener">Eligibility and supported countries</a>';
+const applyGuide = `Finish free Stripe payout setup before applying. ${eligibilityLink}.`;
 async function renderJobs() {
   const isCurrent = currentRenderGuard();
   const q = getQuery();
@@ -2187,7 +2189,7 @@ async function renderJobs() {
     <div class="browse-page">
       <div class="browse-header">
         <h1 class="browse-title">Browse Jobs</h1>
-        <p class="browse-sub">Find your next opportunity</p>
+        <p class="browse-sub">${applyGuide}</p>
       </div>
       <div class="browse-layout" id="jobs-browse-layout">
         <aside class="browse-sidebar" data-job-filters aria-label="Job filters">
@@ -2354,7 +2356,7 @@ function jobCard(j) {
   const isOwnJob = isSignedIn() && String(state.user.id) === String(j.employer_id);
   // Public list = accepting jobs; missing status counts as accepting.
   const accepts = j.status ? jobAcceptsApplications(j) : true;
-  // Title is the accessible link; the card body stays clickable.
+  const status = j.status === 'open' ? 'Receiving applications' : 'Reviewing applications';
   return `
     <div class="job-card" onclick="navigate('#/jobs/${id}')">
       <div class="job-card-header">
@@ -2364,13 +2366,14 @@ function jobCard(j) {
           <div class="job-card-meta">
             <span>${I.users} ${esc(j.employer_name || 'Employer')}</span>
             <span>${I.location} ${esc(j.location_type === 'remote' ? 'Remote' : (j.location_detail || j.location_type || ''))}</span>
-            <span>${I.clock} ${relativeDate(j.created_at)}</span>
+            <span>${I.clock} Posted ${formatUtcDate(j.created_at, 'date unknown')}</span>
+            <span>${jobDueLine(j, false, true) || 'Requested date not listed'}</span>
           </div>
           ${skills.length ? `<div class="task-card-skills">${skills.slice(0,5).map(s=>`<span class="skill-tag">${esc(s)}</span>`).join('')}${skills.length>5?`<span class="skill-tag">+${skills.length-5}</span>`:''}</div>` : ''}
         </div>
         <div class="job-card-right">
           <div class="job-budget">${formatBudget(j)}</div>
-          <div class="job-status">${statusBadge(j.status)}</div>
+          <div class="job-status">${jobAcceptsApplications(j) ? status : statusBadge(j.status)}</div>
           ${accepts && !isOwnJob
             ? `<button class="btn btn-primary btn-sm btn-block mt-2" onclick="event.stopPropagation();trackEvent('worker_job_card_apply_click', { job_id: ${Number(j.id) || 0}, source: 'jobs_list' });navigate('#/jobs/${id}')">Apply now</button>`
             : isOwnJob
@@ -2386,11 +2389,12 @@ function jobAcceptsApplications(job) {
   return ['open', 'reviewing'].includes(job?.status);
 }
 // Date-only due_by: local calendar day, current until next local midnight.
-function jobDueLine(job, isOwner) {
+function jobDueLine(job, isOwner, card = false) {
   const raw = String(job.due_by || '').trim(), m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(raw);
   const d = m ? new Date(+m[1], m[2] - 1, +m[3]) : utcDate(raw);
   if (!d || m && (m[1] < 1000 || d.getMonth() != m[2] - 1 || d.getDate() != m[3])) return '';
   const day = d.toLocaleDateString(), end = m ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) : d;
+  if (card) return `Requested: ${day}${end <= Date.now() ? ' (date passed)' : ''}`;
   return !jobAcceptsApplications(job) || end > Date.now() ? `Due: ${day}`
     : isOwner ? `Due date passed (${day})` : 'Due date passed. Say when you can deliver in your application.';
 }
@@ -2500,13 +2504,13 @@ async function renderJobDetail(id) {
                 : hourlyPaused
                 ? `<p class="svc-order-note" role="status">Hourly hiring is not available yet. This existing job cannot be hired through GoHireHumans.</p>`
                 : payoutRequired
-                ? `<button class="btn btn-primary btn-lg" onclick="beginApplyPayoutSetup(${Number(id)})">Set up payouts to apply</button>
-                   <p class="svc-order-note">Buyers can only hire workers who can be paid. Setup is free through Stripe. Nothing is charged.</p>`
+                ? `<p class="svc-order-note">Buyers can only hire workers who can be paid. Setup is free through Stripe. Nothing is charged. ${eligibilityLink}.</p>
+                   <button class="btn btn-primary btn-lg" onclick="beginApplyPayoutSetup(${Number(id)})">Set up payouts to apply</button>`
                 : applyBlocked && acceptsApplications
                 ? `<p class="svc-order-note" role="status">${job.viewer_withdrawal_limit_reached === true ? "You've withdrawn from this job twice, so you can't apply to it again." : 'You cannot apply to this job right now.'}</p>`
                 : acceptsApplications && !isOwner
-                ? `<button class="btn btn-primary btn-lg" onclick="handleJobApply(${Number(id)})">${isSignedIn() ? 'Apply to This Job' : 'Sign in to Apply'}</button>
-                   <p class="svc-order-note">Free to apply. Finish payout setup first; nothing is charged. ${isSignedIn() ? 'Application opens in this page.' : 'We will bring you back to this job after sign-in.'}</p>`
+                ? `<p class="svc-order-note">${applyGuide} ${isSignedIn() ? 'Free to apply.' : 'We will bring you back to this job after sign-in.'}</p>
+                   <button class="btn btn-primary btn-lg" onclick="handleJobApply(${Number(id)})">${isSignedIn() ? 'Apply to This Job' : 'Sign in to Apply'}</button>`
                 : !acceptsApplications
                   ? `<p class="svc-order-note">This job is no longer accepting applications.</p>`
                   : ''}
