@@ -93,7 +93,7 @@ for (const path of pages) {
     await expect(block).toContainText('Buyers can order it only after you finish Stripe payout setup');
     await block.getByRole('link', { name: 'List a service' }).click();
     // Account routes send anonymous visitors to sign-in, which resumes Post a Service afterwards.
-    await expect(page.locator('.auth2-title')).toHaveText('Welcome back');
+    await expect(page.locator('.auth2-title')).toHaveText('Sign in to list a service');
     expect(await page.evaluate(() => new URLSearchParams(location.hash.split('?')[1]).get('redirect'))).toBe('post-service');
     await page.goto(path);
     await page.locator('#list-your-service').getByRole('link', { name: 'How workers get paid' }).click();

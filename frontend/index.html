@@ -2683,6 +2683,7 @@ async function passwordResetAvailable() {
   catch (_) { return false; }
 }
 
+const authHome = `<div class="auth2-logo"><a class="lp-nav-logo" href="/">GoHireHumans<span class="lp-nav-logo-dot" aria-hidden="true">.</span></a></div>`;
 function renderAuth(mode) {
   const isLogin = mode === 'login';
   const redirect = getQuery().get('redirect') || '';
@@ -2693,14 +2694,35 @@ function renderAuth(mode) {
   const hasSavedJobDraft = isPostJobRedirect && (
     ['draft_title', 'draft_description', 'draft_skills', 'draft_budget', 'template'].some(k => (redirectQuery.get(k) || '').trim())
     || Boolean(String(storedDraft.title || '').trim() || String(storedDraft.description || '').trim()));
-  const authTitle = hasSavedJobDraft ? 'Your job draft is saved' : isPostJobRedirect ? 'Sign in to post a task' : (isLogin ? 'Welcome back' : 'Join GoHireHumans');
-  const authSubtitle = hasSavedJobDraft
-    ? 'Sign in or create a free account to review it. Nothing has been posted or charged.'
-    : (isLogin ? 'Sign in to your account' : (redirect ? 'Create an account to continue your selected task or application.' : 'Request QA, browse services, or offer your skills — free to join.'));
+  const action = isLogin ? 'Sign in' : 'Join';
+  const path = redirect.split('?')[0];
+  const service = /^services\/(\d+)$/.exec(path);
+  const job = /^jobs\/(\d+)(\/applicants)?$/.exec(path);
+  let authTitle = isLogin ? 'Welcome back' : 'Join GoHireHumans';
+  let authSubtitle = isLogin ? 'Sign in to your account' : 'Hire or offer your skills. It’s free to join.';
+  if (hasSavedJobDraft) {
+    authTitle = 'Your job draft is saved';
+    authSubtitle = 'Sign in or create a free account to review it. Nothing has been posted or charged.';
+  } else if (isPostJobRedirect) {
+    authTitle = `${action} to post a task`;
+    authSubtitle = 'Review your task before publishing. Posting does not fund an order.';
+  } else if (service) {
+    authTitle = `${action} to review this service`;
+    authSubtitle = `<strong id="auth-service" aria-live="polite">Service #${service[1]}</strong><br>Check availability and the latest price next. Nothing is ordered until you confirm.`;
+  } else if (job?.[2]) {
+    authTitle = `${action} to review applicants`;
+    authSubtitle = `Return to the shortlist for job #${job[1]}. Reviewing does not hire anyone.`;
+  } else if (job) {
+    authTitle = `${action} to view this job`;
+    authSubtitle = `Return to job #${job[1]}. Workers need payout setup before applying. No application is sent automatically.`;
+  } else if (path === 'post-service') {
+    authTitle = `${action} to list a service`;
+    authSubtitle = 'Continue to your listing. Finish payout setup before buyers can order.';
+  }
   document.getElementById('app').innerHTML = `
     <div class="auth2-page">
       <div class="auth2-wrap">
-        <a class="auth2-logo" href="#/" onclick="event.preventDefault();navigate('#/')">${LOGO} GoHireHumans</a>
+        ${authHome}
         <div class="auth2-card">
           <h1 class="auth2-title">${authTitle}</h1>
           <div class="auth2-sub">${authSubtitle}</div>
@@ -2749,6 +2771,12 @@ function renderAuth(mode) {
         </div>
       </div>
     </div>`;
+  if (service) {
+    const label = document.getElementById('auth-service');
+    api('/' + path).then(s => {
+      if (String(s.id) === service[1] && s.title) label.textContent = s.title;
+    }).catch(() => {}); // Keep the ID if unavailable; the return route reads fresh details.
+  }
   if (isLogin) passwordResetAvailable().then(available => {
     const help = document.getElementById('forgot-password-help');
     if (available && help && document.getElementById('authForm')) help.hidden = false;
@@ -2782,7 +2810,7 @@ function renderPasswordRecovery(mode) {
   if (mode === 'reset') captureResetCapability();
   document.getElementById('app').innerHTML = `
     <div class="auth2-page"><div class="auth2-wrap">
-      <a class="auth2-logo" href="#/">${LOGO} GoHireHumans</a>
+      ${authHome}
       <div class="auth2-card">
         <h1 class="auth2-title">${mode === 'reset' ? 'Set a new password' : 'Forgot password?'}</h1>
         <p class="auth2-sub">${mode === 'reset' ? 'Choose a new password of at least 8 characters.' : 'Enter your email to request a reset link.'}</p>
