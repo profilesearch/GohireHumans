@@ -56,4 +56,3 @@ test('keyboard stays inside a confirmation and Escape restores the invoker', asy
   await page.keyboard.press('Escape');
   await expect(source).toBeFocused();
 });
-
