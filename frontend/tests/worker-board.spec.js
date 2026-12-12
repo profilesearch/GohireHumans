@@ -121,3 +121,28 @@ test('board and job details explain setup and link to public eligibility before 
     expect((await link.boundingBox()).y).toBeLessThan((await action.boundingBox()).y);
   }
 });
+
+test('clearing an uncommitted search cancels debounce even on the bare jobs URL', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  await page.goto('/#/jobs');
+  await expect(page.locator('.job-card-title')).toBeVisible();
+  const filters = page.locator('#job-filter-toggle');
+  await filters.click();
+  await page.locator('#job-search').fill('pending');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.waitForTimeout(500);
+  await expect(page.locator('#job-search')).toHaveValue('');
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await expect(page).toHaveURL(/#\/jobs$/);
+});
+
+test('unavailable job count does not claim no matches; retry retains filters', async ({ page }) => {
+  await fixture(page, { '/jobs': { jobs: [], total: null } });
+  await page.goto('/#/jobs?search=shop');
+  await expect(page.locator('#jobs-summary')).toHaveText('Jobs are temporarily unavailable');
+  await page.route('**/jobs?**', route => route.fulfill({ json: { jobs: [job], total: 1 } }));
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.job-card-title')).toHaveText(job.title);
+  await expect(page.locator('#job-search')).toHaveValue('shop');
+});

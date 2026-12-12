@@ -2226,7 +2226,7 @@ async function renderJobs() {
               <option value="hybrid" ${locationType==='hybrid'?'selected':''}>Hybrid</option>
             </select>
           </div>
-          <button class="btn btn-ghost btn-sm btn-block" onclick="navigate('#/jobs')">Clear filters</button>
+          <button class="btn btn-ghost btn-sm btn-block" onclick="clearJobFilters()">Clear filters</button>
           </div>
         </aside>
         <div class="browse-content">
@@ -2253,18 +2253,13 @@ async function renderJobs() {
     const cats = await loadCategories();
     if (!isCurrent()) return;
     const sel = document.getElementById('job-cat');
-    if (sel) {
-      cats.forEach(c => {
-        const opt = document.createElement('option');
-        opt.value = c.slug || c.name;
-        opt.textContent = c.name;
-        if ((c.slug || c.name) === (getQuery().get('category') || '')) opt.selected = true;
-        sel.appendChild(opt);
-      });
+    for (const c of cats) {
+      const value = c.slug || c.name;
+      sel.add(new Option(c.name, value, false, category === value));
     }
   } catch(e) {}
 
-  await loadJobsList(page, { search, category, budgetType, locationType });
+  await loadJobsList(page, jobQuery(search, category, budgetType, locationType));
 }
 
 async function loadJobsList(page, filters) {
@@ -2276,8 +2271,7 @@ async function loadJobsList(page, filters) {
   const layout = document.getElementById('jobs-browse-layout');
   const filtersEl = layout.querySelector('[data-job-filters]');
   const promo = layout.querySelector('.filter-cta');
-  const hasFilters = Object.values(filters).filter(Boolean).length;
-  document.getElementById('job-filter-toggle').textContent = hasFilters ? `Filters (${hasFilters})` : 'Filters';
+  document.getElementById('job-filter-toggle').textContent = filters.size ? `Filters (${filters.size})` : 'Filters';
   promo.hidden = true;
   summary.hidden = filtersEl.hidden = false;
   summary.textContent = 'Loading jobs…';
@@ -2285,20 +2279,14 @@ async function loadJobsList(page, filters) {
   pag.innerHTML = '';
   list.innerHTML = skeletonRows(5);
 
-  let url = `/jobs?page=${page}&per_page=15`;
-  if (filters.search) url += `&search=${encodeURIComponent(filters.search)}`;
-  if (filters.category) url += `&category=${encodeURIComponent(filters.category)}`;
-  if (filters.budgetType) url += `&budget_type=${encodeURIComponent(filters.budgetType)}`;
-  if (filters.locationType) url += `&location_type=${encodeURIComponent(filters.locationType)}`;
-
   try {
-    const data = await api(url);
+    const data = await api(`/jobs?page=${page}&per_page=15${filters.size ? '&' + filters : ''}`);
     if (!isCurrent()) return;
-    const jobs = Array.isArray(data) ? data : (data.jobs || []);
-    // Stable newest-first; unparseable dates last.
+    const jobs = Array.isArray(data) ? data : data.jobs;
     const createdMs = j => utcDate(j.created_at)?.getTime() ?? 0;
     const sortedJobs = [...jobs].sort((a, b) => createdMs(b) - createdMs(a));
-    const total = Number(data.total ?? sortedJobs.length);
+    const total = Array.isArray(data) ? jobs.length : data.total;
+    if (!Number.isSafeInteger(total) || total < jobs.length) throw Error('Missing job count');
     const totalPages = Math.ceil(total / 15);
     if (sortedJobs.length === 0 && total > 0 && page > 1) {
       const q2 = getQuery();
@@ -2307,7 +2295,8 @@ async function loadJobsList(page, filters) {
       return;
     }
 
-    if (jobs.length === 0 && hasFilters) {
+    if (!jobs.length && total) throw Error('Missing jobs');
+    if (!jobs.length && filters.size) {
       summary.textContent = '0 jobs match the current filters';
       list.innerHTML = `<div class="empty-state jobs-filtered-empty-state">
               <div class="empty-state-icon" aria-hidden="true">${I.search}</div>
@@ -2315,7 +2304,7 @@ async function loadJobsList(page, filters) {
               <p>Try a broader search or clear the filters to see all currently available jobs.</p>
               <button class="btn btn-primary" onclick="navigate('#/jobs')">Clear filters</button>
             </div>`;
-    } else if (jobs.length === 0 && total === 0) {
+    } else if (!jobs.length) {
       summary.hidden = filtersEl.hidden = true;
       layout.classList.add('is-empty');
       list.innerHTML = `<div class="empty-state jobs-empty-state" id="jobs-empty-state">
@@ -2324,9 +2313,6 @@ async function loadJobsList(page, filters) {
               <p>New jobs will appear here when employers publish them. Create a worker profile and finish free payout setup before applying.</p>
               <button class="btn btn-primary" onclick="trackEvent('worker_jobs_apply_cta_click', { source: 'jobs_empty_state' });navigate('${isSignedIn() ? '#/profile' : '#/register'}')">Create a worker profile</button>
             </div>`;
-    } else if (jobs.length === 0) {
-      summary.textContent = 'Jobs are temporarily unavailable';
-      list.innerHTML = `<div class="empty-state"><div class="empty-state-icon" aria-hidden="true">${I.alert}</div><h2>Jobs are temporarily unavailable</h2><p>Please retry to refresh the marketplace.</p><button class="btn btn-primary" onclick="renderJobs()">Retry</button></div>`;
     } else {
       promo.hidden = false;
       summary.textContent = `${total} job${total === 1 ? '' : 's'} accepting applications · newest first`;
@@ -2406,20 +2392,25 @@ function debounceJobFilter() {
   const isCurrent = currentRenderGuard();
   jobFilterDebounce = setTimeout(() => { if (isCurrent()) applyJobFilters(); }, 400);
 }
+function clearJobFilters() {
+  clearTimeout(jobFilterDebounce);
+  if (location.hash !== '#/jobs') return navigate('#/jobs');
+  document.getElementById('job-search').value = '';
+  const toggle = document.getElementById('job-filter-toggle');
+  toggle.ariaExpanded = 'false';
+  toggle.focus();
+}
+function jobQuery(search, category, budget_type, location_type) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries({ search, category, budget_type, location_type })) if (v) q.set(k, v);
+  return q;
+}
 function applyJobFilters() {
   if (location.hash.split('?')[0] !== '#/jobs') return;
-  const search = document.getElementById('job-search')?.value || '';
-  const category = document.getElementById('job-cat')?.value || '';
-  const budgetType = document.getElementById('job-budget-type')?.value || '';
-  const locationType = document.getElementById('job-location')?.value || '';
-  let qs = '';
-  if (search) qs += `&search=${encodeURIComponent(search)}`;
-  if (category) qs += `&category=${encodeURIComponent(category)}`;
-  if (budgetType) qs += `&budget_type=${encodeURIComponent(budgetType)}`;
-  if (locationType) qs += `&location_type=${encodeURIComponent(locationType)}`;
-  if (!replaceRouteQuery(`#/jobs${qs ? '?'+qs.slice(1) : ''}`)) return;
+  const qs = jobQuery(...['search','cat','budget-type','location'].map(id => document.getElementById('job-'+id).value));
+  if (!replaceRouteQuery(`#/jobs${qs.size ? '?'+qs : ''}`)) return;
   trackSpaPageView(currentHashWithoutQuery());
-  loadJobsList(1, { search, category, budgetType, locationType });
+  loadJobsList(1, qs);
 }
 
 // JOB DETAIL — PUBLIC
