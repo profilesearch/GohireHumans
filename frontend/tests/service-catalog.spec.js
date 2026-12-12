@@ -112,8 +112,9 @@ test('human no-match offers a draft retaining category, not search text; global 
   expect(await draft.count()).toBe(1);
   await expect(draft).toHaveAttribute('href', '#/post-job?draft_category=writing');
   await draft.click();
-  await expect.poll(() => decodeURIComponent(page.url())).toContain('post-job?draft_category=writing');
+  await expect(page).toHaveURL(/#\/login\?redirect=post-job%3Fdraft_category%3Dwriting$/);
   await page.goBack();
+  await expect(page).toHaveURL(/#\/services\?category=writing&provider_type=human&search=private$/, { timeout: 2000 });
   await grid.getByRole('button', { name: 'Clear filters' }).click();
   await expect(grid).toContainText('No public service listings right now');
   await expect(grid).not.toContainText(/maximum visibility|first to list/);

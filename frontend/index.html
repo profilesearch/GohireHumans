@@ -5029,7 +5029,8 @@ function routeView(path, hash, segments) {
   if (!accountRoute && !adminRoute) return renderAppNotFound(path);
   if (!isSignedIn()) {
     const redirectTarget = hash.replace(/^\//, '');
-    navigate(`#/login?redirect=${encodeURIComponent(redirectTarget)}`);
+    // Replace the guarded hop: Back must return to the source, not force login again.
+    location.replace(`#/login?redirect=${encodeURIComponent(redirectTarget)}`);
     return;
   }
   if (adminRoute && !state.user.is_admin) return renderAppNotFound(path);
