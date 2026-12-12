@@ -128,7 +128,8 @@ test('blocked sessionStorage still dedupes need-entered in memory', async ({ pag
 
 test('mobile 390x844 shows the full-width draft button next to the textarea without expanding details', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#guided-task-need').scrollIntoViewIfNeeded();
+  await expect(page.locator('#guided-task-need')).toBeInViewport({ ratio: 1, timeout: 800 });
+  expect(await page.evaluate(() => scrollY)).toBe(0);
   await expect(page.locator('.lp-guided-optional')).not.toHaveAttribute('open', '');
   await expect(page.locator('#guided-task-helper')).toBeHidden();
   await expect(draftButton(page)).toBeInViewport({ ratio: 1 });
@@ -171,4 +172,41 @@ test('explicit start-blank route is still available', async ({ page }) => {
   await page.evaluate(() => startTaskDraft('', 'intake_regression_blank'));
   await expect(page).toHaveURL(/#\/login\?redirect=post-job$/);
   await expect(page.locator('#guided-task-error')).toHaveCount(0);
+});
+
+test('hero explains quote, charge and release in order', async ({ page }) => {
+  const hero = await page.locator('.lp-home-hero').innerText();
+  expect(hero).not.toMatch(/before you pay/i);
+  expect(hero).toMatch(/quote.*charged.*review.*release/i);
+});
+
+test('guest header starts the inline composer even from marketplace', async ({ page }) => {
+  for (const path of ['/', '/#/services']) {
+    await page.goto(path);
+    if (await page.locator('.lp-hamburger').isVisible()) await page.locator('.lp-hamburger').click();
+    const start = page.getByRole('link', { name: 'Start a task', exact: true }).first();
+    await expect(start).toBeVisible({ timeout: 1500 });
+    await start.press('Enter');
+    await expect(page.locator('#guided-task-need')).toBeFocused();
+    await expect(page.locator('#mobileMenu')).toBeHidden();
+    expect(page.url()).not.toContain('/login');
+    await page.keyboard.press('Tab');
+    await expect(draftButton(page)).toBeFocused();
+  }
+});
+
+test('narrow phone: one task field and action before fees, including at text zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const field = page.locator('#guided-task-need');
+  await expect(draftButton(page)).toBeInViewport({ ratio: 1, timeout: 800 });
+  for (const size of ['100%', '200%']) {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+    const button = await draftButton(page).boundingBox();
+    expect(button.y + button.height).toBeLessThan((await page.locator('.pub-hero-facts').boundingBox()).y);
+    for (const el of [field, draftButton(page)]) {
+      const box = await el.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+    }
+  }
 });
