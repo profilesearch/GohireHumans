@@ -2179,10 +2179,10 @@ async function renderJobs() {
     ${publicFooter()}`;
 
   const toggle = document.getElementById('job-filter-toggle');
-  toggle.onclick = () => toggle.ariaExpanded = String(toggle.ariaExpanded !== 'true');
+  toggle.onclick = () => toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
   toggle.parentElement.onkeydown = e => {
-    if (e.key === 'Escape' && toggle.ariaExpanded === 'true' && toggle.offsetWidth) {
-      toggle.ariaExpanded = 'false';
+    if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true' && toggle.offsetWidth) {
+      toggle.setAttribute('aria-expanded', 'false');
       toggle.focus();
     }
   };
@@ -2200,6 +2200,7 @@ async function renderJobs() {
 }
 
 async function loadJobsList(page, filters) {
+  const filterCount = Array.from(filters.keys()).length;
   const isCurrent = currentRenderGuard();
   const list = document.getElementById('jobs-list');
   const pag = document.getElementById('jobs-pagination');
@@ -2208,7 +2209,7 @@ async function loadJobsList(page, filters) {
   const layout = document.getElementById('jobs-browse-layout');
   const filtersEl = layout.querySelector('[data-job-filters]');
   const promo = layout.querySelector('.filter-cta');
-  document.getElementById('job-filter-toggle').textContent = filters.size ? `Filters (${filters.size})` : 'Filters';
+  document.getElementById('job-filter-toggle').textContent = filterCount ? `Filters (${filterCount})` : 'Filters';
   promo.hidden = true;
   summary.hidden = filtersEl.hidden = false;
   summary.textContent = 'Loading jobs…';
@@ -2217,7 +2218,7 @@ async function loadJobsList(page, filters) {
   list.innerHTML = skeletonRows(5);
 
   try {
-    const data = await api(`/jobs?page=${page}&per_page=15${filters.size ? '&' + filters : ''}`);
+    const data = await api(`/jobs?page=${page}&per_page=15${filterCount ? '&' + filters : ''}`);
     if (!isCurrent()) return;
     const jobs = Array.isArray(data) ? data : data.jobs;
     const createdMs = j => utcDate(j.created_at)?.getTime() ?? 0;
@@ -2233,7 +2234,7 @@ async function loadJobsList(page, filters) {
     }
 
     if (!jobs.length && total) throw Error('Missing jobs');
-    if (!jobs.length && filters.size) {
+    if (!jobs.length && filterCount) {
       summary.textContent = '0 jobs match the current filters';
       list.innerHTML = `<div class="empty-state jobs-filtered-empty-state">
               <div class="empty-state-icon" aria-hidden="true">${I.search}</div>
@@ -2334,7 +2335,7 @@ function clearJobFilters() {
   if (location.hash !== '#/jobs') return navigate('#/jobs');
   document.getElementById('job-search').value = '';
   const toggle = document.getElementById('job-filter-toggle');
-  toggle.ariaExpanded = 'false';
+  toggle.setAttribute('aria-expanded', 'false');
   toggle.focus();
 }
 function jobQuery(search, category, budget_type, location_type) {
@@ -2345,7 +2346,7 @@ function jobQuery(search, category, budget_type, location_type) {
 function applyJobFilters() {
   if (location.hash.split('?')[0] !== '#/jobs') return;
   const qs = jobQuery(...['search','cat','budget-type','location'].map(id => document.getElementById('job-'+id).value));
-  if (!replaceRouteQuery(`#/jobs${qs.size ? '?'+qs : ''}`)) return;
+  if (!replaceRouteQuery(`#/jobs${qs.toString() ? '?'+qs : ''}`)) return;
   trackSpaPageView(currentHashWithoutQuery());
   loadJobsList(1, qs);
 }
@@ -4984,7 +4985,7 @@ function render() {
   lastRoutedPath = path;
   lastRoutedPage = page;
   document.title = routeTitle(path, segments);
-  trackSpaPageView(path);
+  if (hash !== '/post-job' || isSignedIn()) trackSpaPageView(path);
   const view = routeView(path, hash, segments);
   if (pathChanged) window.scrollTo(0, 0);
   else if (pageChanged) document.querySelector('.browse-content')?.scrollIntoView({ block: 'start' });

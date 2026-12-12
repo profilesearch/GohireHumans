@@ -93,7 +93,7 @@ window.guestComposer = (() => {
 
   function resolve(query) {
     const draft = current();
-    if (query.size === 1 && draft && draft.ref === query.get('draft_ref')) return draft;
+    if (Array.from(query.keys()).length === 1 && draft && draft.ref === query.get('draft_ref')) return draft;
   }
 
   function fill({task, helper, deliverable, timing, budget, category}) {
@@ -188,7 +188,7 @@ window.guestComposer = (() => {
   window.addEventListener('pageshow', current);
   function unrelated(query) {
     const draft = read();
-    return draft && (query.size !== 1 || draft.ref !== query.get('draft_ref'));
+    return draft && (Array.from(query.keys()).length !== 1 || draft.ref !== query.get('draft_ref'));
   }
   return { preview, resolve, forget, mount, example, unrelated, discardPrivate() { if (read()) clear(); } };
 })();
