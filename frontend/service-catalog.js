@@ -130,7 +130,8 @@ async function loadServicesGrid(page, filters) {
           "itemListElement": services.slice(0,10).map((s,i)=>({
             "@type":"ListItem","position":i+1,
             "item":{"@type":"Service","name":s.title,"description":s.description||'',
-            "offers":{"@type":"Offer","price":s.price||'0',"priceCurrency":"USD"},
+            "offers":s.accepting_orders === true && s.pricing_type === 'fixed' && listedServiceAmount(s)
+              ? {"@type":"Offer","price":s.price,"priceCurrency":"USD"} : undefined,
             "url":"https://www.gohirehumans.com/#/services/"+s.id}
           }))
         });

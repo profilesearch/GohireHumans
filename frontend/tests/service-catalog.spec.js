@@ -203,3 +203,33 @@ test('custom, missing and invalid amounts never imply a zero payout or charge', 
     expect(await order.innerText()).not.toMatch(/\$|Estimated charge|Delivery:|Same-day/);
   }
 });
+
+test('an early filter change keeps the deep category while options load', async ({ page }) => {
+  const { calls } = await fixture(page, () => empty);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/fixture/categories', async route => {
+    await pending;
+    await route.fulfill({ json: { categories: ['writing', 'research'] } });
+  });
+  await page.goto('/#/services?category=writing');
+  await human(page).click();
+  release();
+  await expect(summary(page)).toContainText('0 accepting orders');
+  expect(calls.at(-1)).toMatchObject({ category: 'writing', provider_type: 'human' });
+  await expect(page.locator('#srv-cat option[value=research]')).toHaveCount(1);
+  await expect(page.locator('#srv-cat')).toHaveValue('writing');
+  await expect(page.locator('#services-grid a')).toHaveAttribute('href', '#/post-job?draft_category=writing');
+});
+
+test('mixed visibility never advertises paused, hourly or unknown listings as fixed $0 offers', async ({ page }, testInfo) => {
+  const services = [service, other, { ...service, id: 3, price: null, pricing_type: 'hourly', hourly_rate: 13 },
+    { ...service, id: 4, price: null }];
+  await fixture(page, () => ({ services, total: 4, accepting_count: 3, listing_count: 4 }));
+  await page.goto('/#/services?show_other=1');
+  await expect(page.locator('.svc-card')).toHaveCount(4);
+  const data = JSON.parse(await page.locator('#dynamic-structured-data').textContent());
+  expect(data.itemListElement.map(entry => entry.item.offers?.price)).toEqual([25, undefined, undefined, undefined]);
+  await expect(page.locator('.svc-card-price').last()).toHaveText('Price unavailable');
+  await page.screenshot({ path: testInfo.outputPath('browse.png') });
+});

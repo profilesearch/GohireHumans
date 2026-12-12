@@ -1649,23 +1649,20 @@ async function renderServices() {
     </div>
     ${publicFooter()}`;
 
-  // Load categories (filters update the query).
+  // A quick filter may change the hash while the category list is loading.
+  const sel = document.getElementById('srv-cat');
+  if (category) sel.add(new Option(formatCategory(category), category, true, true));
+  const initialRequest = serviceRequest;
   try {
     const cats = await loadCategories();
-    if (!isCurrent()) return;
-    const sel = document.getElementById('srv-cat');
-    if (sel) {
-      cats.forEach(c => {
-        const opt = document.createElement('option');
-        opt.value = c.slug || c.name;
-        opt.textContent = c.name;
-        if ((c.slug || c.name) === (getQuery().get('category') || '')) opt.selected = true;
-        sel.appendChild(opt);
-      });
+    if (!sel.isConnected) return;
+    for (const c of cats) {
+      const slug = c.slug || c.name;
+      if (category && slug === category) sel.options[1].textContent = c.name;
+      else sel.add(new Option(c.name, slug));
     }
   } catch(e) {}
-
-  // Load services
+  if (!isCurrent() || initialRequest !== serviceRequest) return;
   await loadServicesGrid(page, { search, category, minPrice, maxPrice, provider, showOther });
 }
 
@@ -1727,7 +1724,7 @@ function serviceCard(s) {
       </div>
       <div class="svc-card-footer">
         ${deliveryMeta}
-        <div class="svc-card-price">${formatPrice(s)}</div>
+        <div class="svc-card-price">${listedServiceAmount(s) || s.pricing_type === 'custom' ? formatPrice(s) : 'Price unavailable'}</div>
       </div>
       <div class="svc-card-details">View details →</div>
     </a>`;
@@ -1763,10 +1760,15 @@ function serviceScope(svc) {
     <strong>Example output</strong> (illustration only): ${example}.</div>`;
 }
 
+function listedServiceAmount(svc) {
+  const amount = svc.pricing_type === 'hourly' ? svc.hourly_rate : svc.pricing_type === 'fixed' ? svc.price : null;
+  return Number.isFinite(amount) && amount > 0 && amount <= 999999.99 && /^\d+(\.\d{1,2})?$/.test(String(amount)) ? amount : null;
+}
+
 function serviceChargeEstimate(svc) {
   const hourly = svc.pricing_type === 'hourly';
-  const amount = hourly ? svc.hourly_rate : svc.pricing_type === 'fixed' ? svc.price : null;
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 999999.99 || !/^\d+(\.\d{1,2})?$/.test(String(amount))) {
+  const amount = listedServiceAmount(svc);
+  if (amount === null) {
     return `<strong>${svc.pricing_type === 'custom' ? 'Custom pricing' : 'Price unavailable'}</strong>`;
   }
   const fees = hireFeeBreakdown(amount);
