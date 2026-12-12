@@ -73,7 +73,7 @@
     <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <a href="/#/jobs">Find work</a> <span aria-hidden="true">/</span> <span aria-current="page">Open paid tasks</span></nav>
     <p class="pub-hero-label">For workers</p>
     <h1>Find paid tasks you can apply to today.</h1>
-    <p class="pub-hero-lead">Browse current jobs, apply with a short specific message, and keep work and payment on-platform. The count on this page updates from the live marketplace.</p>
+    <p class="pub-hero-lead">Finish free Stripe payout setup before applying. Nothing is charged. Check <a href="/earn/get-paid-for-human-tasks.html#eligibility">supported countries and payout eligibility</a> first. Keep work and payment on-platform.</p>
     <div class="pub-hero-actions"><a class="btn btn-primary btn-lg" href="/#/register">Create a free account</a> <a class="btn btn-secondary btn-lg" href="/earn/get-paid-for-human-tasks.html">How earning works</a></div>
     
     </div>
@@ -131,7 +131,7 @@
   <div class="pub-inner">
     <div class="pub-cta">
       <h2>Offer a service instead of waiting for a job.</h2>
-      <p>Post a fixed-price service employers can order directly. Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</p>
+      <p>Employers can order your fixed-price service only after you finish free Stripe payout setup. Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</p>
       <div class="cluster"><a class="btn btn-primary btn-lg" href="/#/post-service" onclick="trackGHH('worker_list_service_click',{source:'open_paid_tasks'})">Post a service</a> <a class="btn btn-ghost btn-lg" href="/earn/get-paid-for-human-tasks.html">Get paid for human tasks</a></div>
     </div>
   </div>
@@ -178,17 +178,7 @@
     </div>
   </div>
 </footer>
-<script>
-fetch('https://gohirehumans-production.up.railway.app/platform/stats')
-  .then(response => response.ok ? response.json() : null)
-  .then(stats => {
-    if (!stats || !Object.prototype.hasOwnProperty.call(stats, 'accepting_jobs')) return;
-    const count = stats.accepting_jobs;
-    if (typeof count === 'number' && Number.isInteger(count) && count >= 0) {
-      document.getElementById('accepting-jobs-count').textContent = count.toLocaleString('en-US');
-    }
-  })
-  .catch(() => {});
-</script>
+<script src="/config.js" defer></script>
+  <script src="/earn/worker-guide.v1.js" defer></script>
 </body>
 </html>
