@@ -2364,8 +2364,15 @@ class BackendRegressionTests(unittest.TestCase):
         structured = [json.loads(block) for block in structured_blocks]
         product = next(item for item in structured if item.get("@type") == "Product")
         self.assertIn("where checkout is configured", product["description"].lower())
-        service_fee = next(offer for offer in product["offers"] if offer["name"] == "Service Fee")
-        self.assertIn("where checkout is configured", service_fee["description"].lower())
+        # Only the free account has an absolute price. Describe percentage fees
+        # on the product, not as a second purchasable offer priced in USD.
+        self.assertNotIn("priceSpecification", json.dumps(structured))
+        self.assertEqual([offer["name"] for offer in product["offers"]], ["Free Account"])
+        free = product["offers"][0]
+        self.assertEqual((free["price"], free["priceCurrency"]), ("0", "USD"))
+        self.assertEqual(free["description"], "Free to sign up and join. No credit card required.")
+        self.assertIn("Where checkout is configured, buyers pay a 1% platform fee plus a fixed 3% processing charge", product["description"])
+        self.assertIn("one-cent minimum", product["description"])
 
     def test_first_orders_conversion_infrastructure_is_discoverable(self):
         required = {
@@ -2547,6 +2554,35 @@ class BackendRegressionTests(unittest.TestCase):
         self.assertNotIn("Employer1234", source)
         self.assertNotIn("Admin1234", source)
         self.assertNotRegex(source, r"hash_password\(\s*['\"][^'\"]+['\"]\s*\)")
+
+    def test_pricing_examples_match_public_info_and_checkout_breakdown(self):
+        status, info = self._request_api("GET", "/pricing/info")
+        self.assertEqual(status, 200)
+        self.assertEqual(info["fee_paid_by"], "buyer")
+        self.assertIn("half-up to cents with a one-cent minimum", info["fee_rounding"])
+        page = (REPO_ROOT / "frontend/pricing.html").read_text()
+        schemas = re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)
+        product = next(s for s in map(json.loads, schemas) if s.get("@type") == "Product")
+        main = page.split("<main", 1)[1].split("</main>", 1)[0]
+        text = " ".join(re.sub(r"<[^>]+>", " ", main).split())
+        rates = (f"{info['service_fee_rate']:.0%} platform fee plus a fixed "
+                 f"{info['processing_fee_rate']:.0%} processing charge")
+        for surface in (text, product["description"]):
+            self.assertIn(f"Where checkout is configured, buyers pay a {rates}", surface)
+            self.assertIn("one-cent minimum", surface)
+        # A half-cent tie on both components must not round as a combined 4%.
+        for payout in ("25", "25.50", "0.01"):
+            with self.subTest(payout=payout):
+                quote = self.module.buyer_charge_breakdown_cents(payout)
+                amounts = [f"${quote[key] / 100:.2f}".removesuffix(".00") for key in
+                           ("base_cents", "platform_fee_cents", "processing_fee_cents", "total_cents")]
+                if payout == "25":
+                    for surface in (text, product["description"]):
+                        self.assertIn("Worker payout: $25", surface)
+                        self.assertIn(f"{amounts[1]} platform + {amounts[2]} processing", surface)
+                        self.assertIn(f"Buyer total: {amounts[3]}", surface)
+                else:
+                    self.assertIn(" ".join(amounts), text)
 
     def test_public_pricing_info_uses_connector_fee_language(self):
         self.module._request_ctx.request_method = "GET"
