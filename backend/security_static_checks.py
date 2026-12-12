@@ -35,7 +35,9 @@ require("modalBody.textContent = message || ''" in frontend, "showModal must use
 
 # Admin step-up: UI should pass admin_password for sensitive status changes and
 # backend audit should redact sensitive fields broadly.
-require("admin_password: adminPassword" in frontend, "admin status changes should send admin step-up password")
+require('/admin-views.js?v=' in frontend, "admin views must be reachable from the guarded route")
+admin_views = (ROOT / "frontend" / "admin-views.js").read_text(encoding="utf-8")
+require("admin_password: adminPassword" in admin_views, "admin status changes should send admin step-up password")
 require("SENSITIVE_AUDIT_KEYS" in backend and "redact_audit_details" in backend, "audit details should use a sensitive-key redactor")
 require("'admin_password'" in backend and "'[REDACTED]'" in backend, "admin_password must be redacted from audits")
 
