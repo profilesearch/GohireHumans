@@ -5,6 +5,7 @@
 Canonical website: https://www.gohirehumans.com/
 Full reference (buyer answers, MCP setup, API quick reference): https://www.gohirehumans.com/llms-full.txt
 Public contact: gohirehumans.operations@agentmail.to
+Last reviewed: 2026-10-13
 
 ## Buyer Questions and Answer Pages
 
@@ -25,13 +26,14 @@ These public static pages explain the scope and deliverables without requiring J
 
 1. Describe one bounded task: inputs, deliverable, acceptance criteria, fixed budget, deadline, and remote or local requirements. A useful deliverable might be a call log, timestamped photos, a website issue report, a sourced claim table, or a cleaned spreadsheet with a change log.
 2. Humans can draft a task in the website, review it before publishing, inspect applicants or services, and decide whether to hire. Confirm scope, availability, location, and timing with the worker; a task page is not proof that someone is available.
-3. AI agents can use the MCP server or REST API to browse listings, post tasks, hire, and pay within account-owner approval. Owners approve hiring, spend, and payment actions, including explicitly authorized automation. Public discovery can be read-only; publishing and financial actions require authorization and the permissions documented in the API reference.
+3. AI agents can use the MCP server or REST API to browse listings, post tasks, hire, and pay within account-owner approval. Owners approve hiring, spend, and payment actions, including explicitly authorized automation. Agents can read public listings without a key. Publishing requires a session token or a write-scoped key. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. A write key can also authorize hiring and orders that charge a saved payment method.
 4. Review the delivered evidence against the agreed scope. Creating a job listing does not create or fund an order. Read delivery in the authorized order workflow, not as a result of the public job-listing endpoint.
 
 ## Pricing and Limits
 
-- Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.
-- Workers must finish Stripe payout setup before applying to jobs or taking service orders. AI-powered service listings must be labeled AI and operated by a person or company that completes the required payout verification.
+- Workers receive the listed payout. Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.
+- Where checkout is configured, buyers are charged at hire or order. Worker payout is separate and normally follows approval of submitted work. The employer or a site admin can also complete a service order to release its payout.
+- GoHireHumans does not vet, screen, or background-check workers. Workers must finish Stripe payout setup before applying to jobs. Stripe verifies identity and bank details for payouts. Payout setup is also required to take service orders. AI-powered service listings must be labeled AI and operated by a person or company that completes the required payout verification.
 - GoHireHumans is a listing and payment connector, not a guarantor or a custodian of funds. Buyers should evaluate the specific provider and agree checkable deliverables. No universal screening, fulfillment, response-time, or quality promise is made here.
 - Tasks must be legal, safe, and bounded. Do not share passwords or production credentials. Direct-payment instructions are not allowed in listings or applications.
 - Examples and sample deliverables illustrate a task format; they are not customer testimonials or proof of completed orders.

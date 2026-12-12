@@ -4,6 +4,8 @@
 - Buyer answers come from the visible FAQ cards (`data-ai-answer`) on the answer pages,
   so the long-form file can never say something the pages do not.
 - MCP tools and resources come from backend/mcp_server.py, so the list matches what ships.
+- Shared facts come from scripts/templates/public-facts.json. Keep static guides, FAQ and
+  the short index in sync (backend/test_agent_facts.py), then review the claim register.
 - Everything else is the reviewed template in scripts/templates/llms-full.template.txt.
 
 Usage: python3 scripts/build_llms_full.py          write frontend/llms-full.txt
@@ -11,6 +13,7 @@ Usage: python3 scripts/build_llms_full.py          write frontend/llms-full.txt
 Stdlib only.
 """
 import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -21,7 +24,8 @@ TEMPLATE = ROOT / "scripts" / "templates" / "llms-full.template.txt"
 OUTPUT = FRONTEND / "llms-full.txt"
 MCP_SERVER = ROOT / "backend" / "mcp_server.py"
 SITE = "https://www.gohirehumans.com/"
-REVIEWED = "2026-10-13"
+FACTS = json.loads(TEMPLATE.with_name("public-facts.json").read_text(encoding="utf-8"))
+REVIEWED = FACTS["reviewed"]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from test_ai_answer_readiness import FAQ_PAGES, AnswerHTML  # noqa: E402
@@ -208,6 +212,10 @@ def render(template=None):
     text = TEMPLATE.read_text(encoding="utf-8") if template is None else template
     values = {
         "FAQ": faq_section,
+        "CONTACT": lambda: FACTS["support"],
+        "REVIEWED": lambda: REVIEWED,
+        "FACTS": lambda: "\n".join("- " + FACTS[key] for key in (
+            "access", "publication", "fees", "timing", "verification")),
         "TOOLS": lambda: tool_lines(_literal("TOOLS")),
         "RESOURCES": lambda: resource_lines(_literal("RESOURCES")),
     }

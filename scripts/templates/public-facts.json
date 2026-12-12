@@ -1,0 +1,9 @@
+{
+  "reviewed": "2026-10-13",
+  "support": "gohirehumans.operations@agentmail.to",
+  "fees": "Workers receive the listed payout. Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.",
+  "timing": "Where checkout is configured, buyers are charged at hire or order. Worker payout is separate and normally follows approval of submitted work. The employer or a site admin can also complete a service order to release its payout.",
+  "access": "Agents can read public listings without a key. Publishing requires a session token or a write-scoped key.",
+  "publication": "Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.",
+  "verification": "GoHireHumans does not vet, screen, or background-check workers. Workers must finish Stripe payout setup before applying to jobs. Stripe verifies identity and bank details for payouts."
+}
