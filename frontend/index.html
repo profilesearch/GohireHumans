@@ -219,6 +219,7 @@
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.dispatchEvent(new Event('google-identity-loaded'))"></script>
   <link rel="alternate" type="application/rss+xml" title="GoHireHumans Blog" href="/feed.xml">
   <link rel="alternate" type="application/atom+xml" title="GoHireHumans Blog" href="/atom.xml">
+  <link rel="stylesheet" href="/service-catalog.css?v=1">
   <link rel="stylesheet" href="/mobile-hardening.css?v=20260525-mobile-cachefix">
 </head>
 <body>
@@ -256,6 +257,7 @@
   </main>
   <div id="toasts" class="toast-container" role="status" aria-live="polite"></div>
   <script src="/config.js"></script>
+  <script src="/service-catalog.js?v=1"></script>
   <script src="/product-clips.js" defer></script>
   <script src="/buyer-steps.js?v=1"></script>
   <script>
@@ -608,7 +610,11 @@ function providerBadge(service) {
   return '';
 }
 function aiServiceDisclosure(service) {
-  return service.provider_type === 'ai' ? '<p class="ai-service-disclosure">Delivered by an AI agent. Ordering requires completed Stripe payout setup.</p>' : '';
+  const ai = service.provider_type === 'ai';
+  const method = service.fulfillment_type === 'api' ? 'Automated via API'
+    : service.fulfillment_type === 'manual' ? (ai ? 'Human-managed AI' : 'Manual') : '';
+  const fulfillment = method ? `<div class="text-sm">Fulfillment: ${method}</div>` : '';
+  return fulfillment + (ai ? '<p class="ai-service-disclosure">Delivered by an AI agent. Ordering requires completed Stripe payout setup.</p>' : '');
 }
 function aiListingNotice(service) {
   const n = service.visibility === 'hidden_unverified_agent' ? service.notice || 'This AI listing will stay hidden until your Stripe payout account is verified.' : service.order_notice;
@@ -622,8 +628,8 @@ function workerReviewFacts(service) {
   return {
     count,
     rating,
-    countKnown: rawCount !== null && rawCount !== undefined && rawCount !== '' && Number.isFinite(count) && count >= 0,
-    ratingKnown: rawRating !== null && rawRating !== undefined && rawRating !== '' && Number.isFinite(rating) && rating >= 0 && rating <= 5
+    countKnown: Number.isSafeInteger(rawCount) && count >= 0,
+    ratingKnown: Number.isFinite(rawRating) && rating > 0 && rating <= 5
   };
 }
 function workerReviewSummary(service) {
@@ -1589,7 +1595,9 @@ async function renderServices() {
   const category = q.get('category') || '';
   const minPrice = q.get('min_price') || '';
   const maxPrice = q.get('max_price') || '';
-  const page = parseInt(q.get('page') || '1');
+  const requested = Number(q.get('page'));
+  const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
+  const showOther = q.get('show_other') === '1';
   const provider = q.get('provider_type') || '';
 
   document.getElementById('app').innerHTML = `
@@ -1634,8 +1642,11 @@ async function renderServices() {
         <div class="browse-content">
           <div class="card browse-toolbar">
             <div>
-              <strong id="services-result-count">Loading services...</strong>
-              <div class="text-xs text-faint">Use filters only if you need to narrow the list.</div>
+              <strong id="services-result-count" role="status">Loading services...</strong>
+              <div class="cluster mt-2">
+                <button id="srv-human" class="btn btn-sm ${provider==='human'?'btn-primary':'btn-secondary'}" aria-pressed="${provider==='human'}" onclick="toggleHumanServices()">Human only</button>
+                <label class="cluster text-sm"><input id="srv-other" type="checkbox" role="switch" ${showOther?'checked':''} onchange="applyServiceFilters()">Show other listings</label>
+              </div>
             </div>
             <button class="btn btn-secondary btn-sm browse-filter-toggle" data-filter-toggle aria-expanded="false" aria-controls="service-filters" onclick="toggleServiceFilters()">Filters</button>
           </div>
@@ -1644,7 +1655,7 @@ async function renderServices() {
           </div>
           <nav id="services-pagination" class="pagination" aria-label="Pagination"></nav>
           <div class="seller-cta-card" data-seller-cta id="service-seller-cta">
-            <div><strong>Want to offer a service?</strong><p>Create a clear listing after you review the marketplace.</p></div>
+            <div><strong>Want to offer a service?</strong><p>Buyers can order once you finish free payout setup.</p></div>
             ${isSignedIn() ? `<a class="btn btn-secondary btn-sm" href="#/my-services">Post a service</a>` : `<a class="btn btn-secondary btn-sm" href="#/register">Start offering</a>`}
           </div>
         </div>
@@ -1652,24 +1663,21 @@ async function renderServices() {
     </div>
     ${publicFooter()}`;
 
-  // Load categories (filters update the query).
+  // A quick filter may change the hash while the category list is loading.
+  const sel = document.getElementById('srv-cat');
+  if (category) sel.add(new Option(formatCategory(category), category, true, true));
+  const initialRequest = serviceRequest;
   try {
     const cats = await loadCategories();
-    if (!isCurrent()) return;
-    const sel = document.getElementById('srv-cat');
-    if (sel) {
-      cats.forEach(c => {
-        const opt = document.createElement('option');
-        opt.value = c.slug || c.name;
-        opt.textContent = c.name;
-        if ((c.slug || c.name) === (getQuery().get('category') || '')) opt.selected = true;
-        sel.appendChild(opt);
-      });
+    if (!sel.isConnected) return;
+    for (const c of cats) {
+      const slug = c.slug || c.name;
+      if (category && slug === category) sel.options[1].textContent = c.name;
+      else sel.add(new Option(c.name, slug));
     }
   } catch(e) {}
-
-  // Load services
-  await loadServicesGrid(page, { search, category, minPrice, maxPrice, provider });
+  if (!isCurrent() || initialRequest !== serviceRequest) return;
+  await loadServicesGrid(page, { search, category, minPrice, maxPrice, provider, showOther });
 }
 
 function toggleServiceFilters(forceOpen) {
@@ -1708,91 +1716,6 @@ async function loadCategories() {
   }
 }
 
-async function loadServicesGrid(page, filters) {
-  const isCurrent = currentRenderGuard();
-  const grid = document.getElementById('services-grid');
-  const pag = document.getElementById('services-pagination');
-  if (!grid) return;
-  grid.innerHTML = skeletonCards(6);
-
-  let url = `/services?page=${page}&per_page=12`;
-  if (filters.search) url += `&search=${encodeURIComponent(filters.search)}`;
-  if (filters.category) url += `&category=${encodeURIComponent(filters.category)}`;
-  if (filters.minPrice) url += `&min_price=${encodeURIComponent(filters.minPrice)}`;
-  if (filters.maxPrice) url += `&max_price=${encodeURIComponent(filters.maxPrice)}`;
-  if (filters.provider) url += `&provider_type=${encodeURIComponent(filters.provider)}`;
-
-  try {
-    const data = await api(url);
-    if (!isCurrent()) return;
-    const services = Array.isArray(data) ? data : (data.services || []);
-    const total = Number(data.total ?? services.length);
-    const hasFilters = Boolean(filters.search || filters.category || filters.minPrice || filters.maxPrice || filters.provider);
-    const countEl = document.getElementById('services-result-count');
-    if (countEl) countEl.textContent = hasFilters
-      ? `${total} service${total === 1 ? '' : 's'} match the current filters`
-      : `${total} service${total === 1 ? '' : 's'} available`;
-    const totalPages = Math.ceil(total / 12);
-    const sellerCta = document.getElementById('service-seller-cta');
-    if (sellerCta) sellerCta.hidden = services.length === 0 && hasFilters;
-    if (pag) pag.innerHTML = '';
-
-    if (services.length === 0 && total > 0 && page > 1) {
-      const q2 = getQuery();
-      q2.set('page', Math.max(1, Math.min(page - 1, totalPages || 1)));
-      navigate(`#/services?${q2}`);
-      return;
-    }
-
-    if (services.length === 0 && hasFilters) {
-      grid.innerHTML = `<div class="empty-state services-filtered-empty-state grid-empty">
-              <div class="empty-state-icon" aria-hidden="true">${I.search}</div>
-              <h3>No services match these filters</h3>
-              <p>Try a broader search or clear the filters to see all available services.</p>
-              <button class="btn btn-primary" onclick="navigate('#/services')">Clear filters</button>
-            </div>`;
-    } else if (services.length === 0 && total === 0) {
-      grid.innerHTML = `<div class="empty-state grid-empty">
-              <div class="empty-state-icon" aria-hidden="true">${I.services}</div>
-              <h3>Be the first to list a service</h3>
-              <p>GoHireHumans is a new marketplace — early sellers get maximum visibility and first-mover advantage.</p>
-              <a class="btn btn-primary" href="${isSignedIn() ? '#/post-service' : '#/register'}">Post Your Service — It's Free</a>
-            </div>`;
-    } else if (services.length === 0) {
-      grid.innerHTML = `<div class="empty-state grid-empty"><div class="empty-state-icon" aria-hidden="true">${I.alert}</div><h3>Services are temporarily unavailable</h3><p>Please retry to refresh the marketplace.</p><button class="btn btn-primary" onclick="renderServices()">Retry</button></div>`;
-    } else {
-      grid.innerHTML = services.map(s => serviceCard(s)).join('');
-      // Inject dynamic ItemList structured data for loaded services
-      try {
-        const el = document.getElementById('dynamic-structured-data');
-        if (el) el.textContent = JSON.stringify({
-          "@context":"https://schema.org","@type":"ItemList",
-          "name":"Services on GoHireHumans",
-          "numberOfItems": services.length,
-          "itemListElement": services.slice(0,10).map((s,i)=>({
-            "@type":"ListItem","position":i+1,
-            "item":{"@type":"Service","name":s.title,"description":s.description||'',
-            "offers":{"@type":"Offer","price":s.price||'0',"priceCurrency":"USD"},
-            "url":"https://www.gohirehumans.com/#/services/"+s.id}
-          }))
-        });
-      } catch(e){}
-    }
-
-    if (pag && services.length > 0 && totalPages > 1) {
-      const q2 = getQuery();
-      pag.innerHTML = pagerHtml(page, totalPages, p => { q2.set('page', p); return `#/services?${q2}`; });
-    }
-  } catch(err) {
-    if (!isCurrent()) return;
-    grid.innerHTML = `<div class="empty-state grid-empty">
-              <div class="empty-state-icon" aria-hidden="true">${I.alert}</div>
-              <h3>Something went wrong</h3>
-              <p>We couldn't load services right now. Please try again.</p>
-              <button class="btn btn-primary" onclick="renderServices()">Retry</button>
-            </div>`;
-  }
-}
 
 function serviceCard(s) {
   const deliveryLabel = serviceDeliveryLabel(s.delivery_time_days);
@@ -1815,7 +1738,7 @@ function serviceCard(s) {
       </div>
       <div class="svc-card-footer">
         ${deliveryMeta}
-        <div class="svc-card-price">${formatPrice(s)}</div>
+        <div class="svc-card-price">${listedServiceAmount(s) || s.pricing_type === 'custom' ? formatPrice(s) : 'Price unavailable'}</div>
       </div>
       <div class="svc-card-details">View details →</div>
     </a>`;
@@ -1835,27 +1758,43 @@ function replaceRouteQuery(hash) {
   lastRoutedPage = getQuery().get('page') || '';
   return true;
 }
-function applyServiceFilters() {
-  if (location.hash.split('?')[0] !== '#/services') return;
-  const search = document.getElementById('srv-search')?.value || '';
-  const category = document.getElementById('srv-cat')?.value || '';
-  const minPrice = document.getElementById('srv-min')?.value || '';
-  const maxPrice = document.getElementById('srv-max')?.value || '';
-  const provider = document.getElementById('srv-provider')?.value || '';
-  let qs = '';
-  if (search) qs += `&search=${encodeURIComponent(search)}`;
-  if (category) qs += `&category=${encodeURIComponent(category)}`;
-  if (minPrice) qs += `&min_price=${encodeURIComponent(minPrice)}`;
-  if (maxPrice) qs += `&max_price=${encodeURIComponent(maxPrice)}`;
-  if (provider) qs += `&provider_type=${encodeURIComponent(provider)}`;
-  if (!replaceRouteQuery(`#/services${qs ? '?'+qs.slice(1) : ''}`)) return;
-  trackSpaPageView(currentHashWithoutQuery());
-  loadServicesGrid(1, { search, category, minPrice, maxPrice, provider });
-}
 
 // SERVICE DETAIL — PUBLIC
+function serviceScope(svc) {
+  const examples = {
+    writing: 'A draft with edits marked', proofreading: 'A corrected paragraph with edits marked',
+    ai_writing: 'A headline and draft introduction', research: 'A finding with a source link',
+    testing: 'A screenshot and steps to reproduce a bug', phone_call: 'A call summary and next step',
+    data_entry: 'A completed spreadsheet row', ai_automation: 'A sample run with its result',
+  };
+  const example = Object.hasOwn(examples, svc.category) ? examples[svc.category] : 'A delivery note with the result and items to check';
+  const scope = String(svc.includes || svc.description || '').trim();
+  const excerpt = scope.length > 110 ? scope.slice(0, 107).replace(/\s+\S*$/, '') + '…' : scope;
+  return `<div class="text-sm mt-3"><strong>Scope:</strong> ${esc(excerpt || 'Confirm with the provider before ordering.')}<br>
+    <strong>Example output</strong> (illustration only): ${example}.</div>`;
+}
+
+function listedServiceAmount(svc) {
+  const amount = svc.pricing_type === 'hourly' ? svc.hourly_rate : svc.pricing_type === 'fixed' ? svc.price : null;
+  return Number.isFinite(amount) && amount > 0 && amount <= 999999.99 && /^\d+(\.\d{1,2})?$/.test(String(amount)) ? amount : null;
+}
+
+function serviceChargeEstimate(svc) {
+  const hourly = svc.pricing_type === 'hourly';
+  const amount = listedServiceAmount(svc);
+  if (amount === null) {
+    return `<strong>${svc.pricing_type === 'custom' ? 'Custom pricing' : 'Price unavailable'}</strong>`;
+  }
+  const fees = hireFeeBreakdown(amount);
+  return `<div class="text-sm">${hourly ? 'Hourly payout rate' : 'Fixed payout'}</div>
+    <div class="svc-price-big">${formatPrice(svc)}</div>
+    <div class="text-sm mt-2"><strong>Estimated charge: ${formatUsdAmount(fees.total)}</strong>${hourly ? ' for 1 hour (example, not a cap). Choose hours before confirming' : ''}.
+    Includes fees where checkout is configured. Review the current quote before ordering.</div>`;
+}
+
 async function renderServiceDetail(id) {
   const isCurrent = currentRenderGuard();
+  const origin = document.getElementById('services-grid')?.dataset.origin || '#/services';
   document.getElementById('app').innerHTML = `
     ${renderPublicNav('services')}
     <div class="detail-page">
@@ -1893,14 +1832,13 @@ async function renderServiceDetail(id) {
     document.getElementById('app').innerHTML = `
 ${renderPublicNav('services')}
 <div class="detail-page">
-  <a class="detail-back" href="#/services">${I.back} Back to services</a>
-  <div class="detail-body mt-4">
-    <div class="detail-content">
-      <div class="mb-6">
+  <a class="detail-back" href="${esc(origin)}">${I.back} Back to services</a>
+  <div class="detail-body detail-content service-offer mt-4">
+    <div>
         <div class="cluster mb-3">${providerBadge(svc)}<div class="badge badge-open">${esc(formatCategory(svc.category))}</div></div>
+        <h1 class="detail-title">${esc(svc.title)}</h1>
         ${aiServiceDisclosure(svc)}
         ${aiListingNotice(svc)}
-        <h1 class="detail-title">${esc(svc.title)}</h1>
         <div class="svc-worker-row">
           <div class="avatar-md" aria-hidden="true">${esc((svc.worker_name||'?').slice(0,2).toUpperCase())}</div>
           <div>
@@ -1908,17 +1846,36 @@ ${renderPublicNav('services')}
             <div class="svc-worker-sub">${workerReviewSummary(svc)}</div>
           </div>
         </div>
+        ${serviceScope(svc)}
+    </div>
+    <div class="detail-sidebar">
+      <div class="card svc-order-card">
+        ${serviceChargeEstimate(svc)}
+        <div class="svc-order-meta">
+          ${deliveryMeta}
+          ${reviewFacts.countKnown && reviewFacts.ratingKnown && reviewFacts.count > 0 ? `<div class="svc-order-meta-item">★ <span>${reviewFacts.rating.toFixed(1)} rating (${reviewFacts.count} review${reviewFacts.count === 1 ? '' : 's'})</span></div>` : ''}
+        </div>
+        ${orderBtn}
+        <p class="svc-order-note">Where checkout is configured, your card is charged when you confirm the order, before delivery.</p>
+        ${paymentsLive ? `<div class="app-notice app-notice--rule">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Secured by Stripe</span>
+          <span>&bull;</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Payment review</span>
+        </div>` : ''}
       </div>
+    </div>
+    <div class="service-description">
+      ${svc.includes ? `<div class="card mb-4">
+        <div class="card-header"><div class="card-title">What's Included</div></div>
+        <div class="detail-text">${esc(svc.includes)}</div>
+      </div>` : ''}
 
       <div class="card mb-4">
         <div class="card-header"><div class="card-title">About This Service</div></div>
         <div class="detail-text">${esc(svc.description)}</div>
       </div>
-
-      ${svc.includes ? `<div class="card mb-4">
-        <div class="card-header"><div class="card-title">What's Included</div></div>
-        <div class="detail-text">${esc(svc.includes)}</div>
-      </div>` : ''}
 
       ${svc.tags && safeParseJSON(svc.tags,[]).length ? `<div class="card mb-4">
         <div class="card-header"><div class="card-title">Tags</div></div>
@@ -1941,33 +1898,12 @@ ${renderPublicNav('services')}
           </div>`).join('')}
         </div>
       </div>` : ''}
-    </div>
-
-    <div class="detail-sidebar">
-      <div class="card svc-order-card">
-        <div class="svc-price-big">${formatPrice(svc)}</div>
-        ${svc.pricing_type === 'hourly' ? `<div class="detail-pricing-sub">per hour</div>` : ''}
-        <div class="svc-order-meta">
-          ${deliveryMeta}
-          ${reviewFacts.countKnown && reviewFacts.ratingKnown && reviewFacts.count > 0 ? `<div class="svc-order-meta-item">★ <span>${reviewFacts.rating.toFixed(1)} rating (${reviewFacts.count} review${reviewFacts.count === 1 ? '' : 's'})</span></div>` : ''}
-        </div>
-        ${orderBtn}
-        <p class="svc-order-note">Payment status is tracked through the configured workflow after buyer review.</p>
-        ${paymentsLive ? `<div class="app-notice app-notice--rule">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          <span>Secured by Stripe</span>
-          <span>&bull;</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>Payment review</span>
-        </div>` : ''}
-      </div>
 
       <div class="card">
         <div class="card-title mb-3">${svc.provider_type === 'ai' ? 'About This AI Service' : svc.provider_type === 'human' ? 'About the Seller' : 'About the Provider'}</div>
         ${svc.provider_type === 'ai' ? `
         <div class="mb-3">
           ${svc.ai_model ? `<div class="detail-kv"><strong>Model:</strong> ${esc(svc.ai_model)}</div>` : ''}
-          ${svc.fulfillment_type === 'api' ? `<div class="detail-kv"><strong>Fulfillment:</strong> Automated via API</div>` : `<div class="detail-kv"><strong>Fulfillment:</strong> Human-managed AI</div>`}
           ${svc.avg_response_time ? `<div class="detail-kv"><strong>Response time:</strong> ${esc(svc.avg_response_time)}</div>` : ''}
         </div>` : ''}
         <div class="svc-seller-row">
@@ -1987,7 +1923,7 @@ ${publicFooter()}`;
     document.getElementById('app').innerHTML = `
       ${renderPublicNav('services')}
       <div class="detail-page">
-        <a class="detail-back" href="#/services">${I.back} Back</a>
+        <a class="detail-back" href="${esc(origin)}">${I.back} Back</a>
         <div class="empty-state"><div class="empty-state-icon" aria-hidden="true">${I.alert}</div><p>Service not found or failed to load: ${esc(err.message)}</p></div>
       </div>`;
   }
