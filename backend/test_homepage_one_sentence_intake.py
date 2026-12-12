@@ -99,7 +99,7 @@ class HomepageOneSentenceIntakeTests(unittest.TestCase):
         self.assertEqual(error.attrs["role"], "alert")
         self.assertIn("hidden", error.attrs)
         self.assertIs(error.parent, field.parent)
-        handler = self.function("handleGuidedTaskNeedInput", "parseFixedUsdDraftBudget")
+        handler = self.function("handleGuidedTaskNeedInput", "createGuidedTaskDraft")
         self.assertIn("setGuidedTaskIntakeError()", handler)
         setter = self.function("setGuidedTaskIntakeError", "handleGuidedTaskNeedInput")
         self.assertIn("'aria-invalid'", setter)
@@ -121,7 +121,7 @@ class HomepageOneSentenceIntakeTests(unittest.TestCase):
         self.assertNotIn("first_task_blank_form_opened", draft)
 
     def test_need_entered_event_is_deduped_without_user_text(self):
-        handler = self.function("handleGuidedTaskNeedInput", "parseFixedUsdDraftBudget")
+        handler = self.function("handleGuidedTaskNeedInput", "createGuidedTaskDraft")
         self.assertIn("!input.value.trim()", handler)
         self.assertIn("firstTaskNeedEntered", handler)
         self.assertIn("firstTaskNeedEntered = true", handler)

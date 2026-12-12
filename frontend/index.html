@@ -982,16 +982,9 @@ function handleGuidedTaskNeedInput(input) {
   } catch (_) {}
   if (shouldTrack) trackEvent('first_task_need_entered', { source: 'homepage_guided_task_intake', has_task: true });
 }
-function parseFixedUsdDraftBudget(budget) {
-  // Draft prefill only: never infer a fixed price from ranges, rates or prose.
-  const match = budget.match(/^(?:\$\s*|USD\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?:\s*USD)?$/i);
-  return match ? match[1].replace(/,/g, '') : '';
-}
 function createGuidedTaskDraft() {
-  const task = (document.getElementById('guided-task-need')?.value || '').trim();
-  const helper = (document.getElementById('guided-task-helper')?.value || '').trim();
-  const deliverable = (document.getElementById('guided-task-deliverable')?.value || '').trim();
-  const budget = (document.getElementById('guided-task-budget')?.value || '').trim();
+  const value = id => document.getElementById('guided-task-' + id).value.trim();
+  const task = value('need'), helper = value('helper'), deliverable = value('deliverable'), budget = value('budget');
   const hasMeaningfulDraft = Boolean(task || deliverable);
   if (!hasMeaningfulDraft) {
     setGuidedTaskIntakeError('Describe what you need done in one sentence.');
@@ -1000,7 +993,7 @@ function createGuidedTaskDraft() {
     return;
   }
   setGuidedTaskIntakeError();
-  const timing = document.getElementById('guided-task-timing').value.trim();
+  const timing = value('timing');
   guestComposer.preview({task, helper, deliverable, timing, budget});
   const flags = { source: 'homepage_guided_task_intake', has_task: Boolean(task),
     has_helper: Boolean(helper), has_deliverable: Boolean(deliverable), has_budget: Boolean(budget) };
@@ -1385,14 +1378,6 @@ function landingPreviewCards(services) {
   }).join('');
 }
 
-function focusGuestTask() {
-  toggleMobileMenu(false);
-  document.getElementById('task-preview')?.remove();
-  const field = document.getElementById('guided-task-need');
-  field.closest('.lp-guided-intake').hidden = false;
-  field.focus({preventScroll:true});
-  field.labels[0].scrollIntoView({block:innerWidth < 960 ? 'start' : 'nearest'});
-}
 async function renderLanding() {
   const isCurrent = currentRenderGuard();
   // Paint now; the preview fills in when the API answers.
@@ -1411,43 +1396,43 @@ async function renderLanding() {
                 <button class="btn btn-secondary btn-lg" onclick="trackEvent('browse_humans_cta_click', { source: 'homepage_hero_secondary' });navigate('#/services')">Browse services</button>
               </div>
             </div>
-            <div class="lp-hero-aside">
-              <div class="lp-guided-intake" id="guided-task-intake">
-                <div>
-                  <h3>Build a task draft</h3>
-                  <p>Describe it in one sentence. Preview without signing in. Posting is free and needs no card; nothing is published until you post.</p>
-                </div>
-                <div class="lp-guided-fields">
-                  <div class="form-group lp-guided-field-wide">
-                    <label class="label" for="guided-task-need" style="scroll-margin-top:5rem">What do you need done?</label>
-                    <textarea class="textarea" id="guided-task-need" rows="3" onfocus="markGuidedTaskIntakeStart('what_needs_to_be_done')" oninput="handleGuidedTaskNeedInput(this)" aria-describedby="guided-task-error" aria-invalid="false" placeholder="Example: test my landing-page signup flow"></textarea>
-                    <div id="guided-task-error" class="form-error" role="alert" hidden></div>
-                  </div>
-                  <button class="btn btn-primary lp-guided-field-wide" onclick="trackEvent('first_task_wizard_review_draft_click',{source:'homepage_guided_task_intake'});createGuidedTaskDraft()">Preview my draft</button>
-                  <details class="lp-guided-field-wide lp-guided-optional">
-                    <summary>Add details (optional)</summary>
-                    <div class="lp-guided-fields">
-                      <div class="form-group">
-                        <label class="label" for="guided-task-helper">Who could help?</label>
-                        <input class="input" id="guided-task-helper" onfocus="markGuidedTaskIntakeStart('human_or_agent_needed')" placeholder="Example: website tester">
-                      </div>
-                      <div class="form-group">
-                        <label class="label" for="guided-task-deliverable">Desired result or evidence</label>
-                        <input class="input" id="guided-task-deliverable" onfocus="markGuidedTaskIntakeStart('suggested_deliverable')" placeholder="Example: notes plus screenshots">
-                      </div>
-                      <div class="form-group">
-                        <label class="label" for="guided-task-timing">Timing</label>
-                        <input class="input" id="guided-task-timing" onfocus="markGuidedTaskIntakeStart('timing')" placeholder="Within 3 days of hire">
-                      </div>
-                      <div class="form-group">
-                        <label class="label" for="guided-task-budget">Budget range or payout (USD)</label>
-                        <input class="input" id="guided-task-budget" onfocus="markGuidedTaskIntakeStart('suggested_budget_range')" placeholder="Example: $20–$50 fixed">
-                      </div>
-                    </div>
-                  </details>
-                </div>
-              </div>
-            </div>
+<div class="lp-hero-aside">
+  <div class="lp-guided-intake" id="guided-task-intake">
+    <div>
+      <h3>Build a task draft</h3>
+      <p>Describe it in one sentence. Preview without signing in. Posting is free and needs no card; nothing is published until you post.</p>
+    </div>
+    <div class="lp-guided-fields">
+      <div class="form-group lp-guided-field-wide">
+        <label class="label" for="guided-task-need" style="scroll-margin-top:5rem">What do you need done?</label>
+        <textarea class="textarea" id="guided-task-need" rows="3" onfocus="markGuidedTaskIntakeStart('what_needs_to_be_done')" oninput="handleGuidedTaskNeedInput(this)" aria-describedby="guided-task-error" aria-invalid="false" placeholder="Example: test my landing-page signup flow"></textarea>
+        <div id="guided-task-error" class="form-error" role="alert" hidden></div>
+      </div>
+      <button class="btn btn-primary lp-guided-field-wide" onclick="trackEvent('first_task_wizard_review_draft_click',{source:'homepage_guided_task_intake'});createGuidedTaskDraft()">Preview my draft</button>
+      <details class="lp-guided-field-wide lp-guided-optional">
+        <summary>Add details (optional)</summary>
+        <div class="lp-guided-fields">
+          <div class="form-group">
+            <label class="label" for="guided-task-helper">Who could help?</label>
+            <input class="input" id="guided-task-helper" onfocus="markGuidedTaskIntakeStart('human_or_agent_needed')" placeholder="Example: website tester">
+          </div>
+          <div class="form-group">
+            <label class="label" for="guided-task-deliverable">Desired result or evidence</label>
+            <input class="input" id="guided-task-deliverable" onfocus="markGuidedTaskIntakeStart('suggested_deliverable')" placeholder="Example: notes plus screenshots">
+          </div>
+          <div class="form-group">
+            <label class="label" for="guided-task-timing">Timing</label>
+            <input class="input" id="guided-task-timing" onfocus="markGuidedTaskIntakeStart('timing')" placeholder="Within 3 days of hire">
+          </div>
+          <div class="form-group">
+            <label class="label" for="guided-task-budget">Budget range or payout (USD)</label>
+            <input class="input" id="guided-task-budget" onfocus="markGuidedTaskIntakeStart('suggested_budget_range')" placeholder="Example: $20–$50 fixed">
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
               <dl class="pub-hero-facts">
                 <dt>Before anything is posted</dt><dd>Draft before publishing or paying</dd>
                 <dt>Worker payout</dt><dd>Workers receive the listed payout</dd>

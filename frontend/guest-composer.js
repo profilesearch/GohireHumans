@@ -1,3 +1,18 @@
+function focusGuestTask() {
+  toggleMobileMenu(false);
+  document.getElementById('task-preview')?.remove();
+  const field = document.getElementById('guided-task-need');
+  field.closest('.lp-guided-intake').hidden = false;
+  field.focus({preventScroll:true});
+  field.labels[0].scrollIntoView({block:innerWidth < 960 ? 'start' : 'nearest'});
+}
+
+function parseFixedUsdDraftBudget(budget) {
+  // Draft prefill only: never infer a fixed price from ranges, rates or prose.
+  const match = budget.match(/^(?:\$\s*|USD\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?:\s*USD)?$/i);
+  return match ? match[1].replace(/,/g, '') : '';
+}
+
 // One private task per tab. Only an opaque reference crosses the SPA auth boundary.
 window.guestComposer = (() => {
   const key = 'ghh_guided_task_draft';
