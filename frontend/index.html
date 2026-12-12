@@ -1021,6 +1021,7 @@ function draftForRoute(query) {
   return window.guestComposer?.resolve(query) || {};
 }
 function clearStoredGuidedTaskDraft() {
+  if (getPath() === '/post-job' && window.guestComposer?.unrelated(getQuery())) return;
   window.guestComposer?.forget();
   try { sessionStorage.removeItem('ghh_guided_task_draft'); } catch (_) {}
 }

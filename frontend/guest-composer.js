@@ -16,15 +16,17 @@ window.guestComposer = (() => {
   }
 
   function clear(expired = false) {
-    clearStoredGuidedTaskDraft();
+    forget();
+    try { sessionStorage.removeItem(key); } catch {}
     const editor = card();
     if (editor) {
       document.getElementById('task-preview')?.remove();
       editor.querySelector('.draft-recovery')?.remove();
-      fill({});
-      editor.querySelector('details').open = false;
+      if (!expired || editor.hidden) {
+        fill({});
+        editor.querySelector('details').open = false;
+      }
       editor.hidden = false;
-      setGuidedTaskIntakeError();
       if (!expired) focusGuestTask();
     }
     if (expired) {
@@ -57,16 +59,21 @@ window.guestComposer = (() => {
     return draft;
   }
 
-  function current() {
+  function read() {
     try {
       const draft = fallback || JSON.parse(sessionStorage.getItem(key));
-      if (!draft || !/^[a-f0-9]{32}$/.test(draft.ref)) return;
-      if (Number.isFinite(draft.expiresAt) && Date.now() < draft.expiresAt) {
-        schedule(draft);
-        return draft;
-      }
-      clear(true);
+      if (draft && /^[a-f0-9]{32}$/.test(draft.ref)) return draft;
     } catch {}
+  }
+
+  function current() {
+    const draft = read();
+    if (!draft) return;
+    if (Number.isFinite(draft.expiresAt) && Date.now() < draft.expiresAt) {
+      schedule(draft);
+      return draft;
+    }
+    clear(true);
   }
 
   function resolve(query) {
@@ -79,6 +86,7 @@ window.guestComposer = (() => {
       document.getElementById('guided-task-' + id).value = value || '';
     }
     card().dataset.category = category || '';
+    card().dataset.suggested = task || deliverable ? 'yes' : '';
     setGuidedTaskIntakeError();
   }
 
@@ -86,6 +94,7 @@ window.guestComposer = (() => {
     const sample = getTaskDraftTemplate('website_qa');
     fill({ task: sample.title, helper: sample.required_skills, category: sample.category,
       budget: sample.budget_amount, deliverable: 'Test the URL I provide from signup through email confirmation to the dashboard. Return notes for each step and screenshots of anything broken.' });
+    card().dataset.suggested = '';
     card().querySelector('details').open = true;
     trackEvent('first_task_template_selected', { source: 'homepage_sample', template: 'website_qa' });
     focusGuestTask();
@@ -93,6 +102,11 @@ window.guestComposer = (() => {
 
   function preview(input) {
     input.category = card().dataset.category;
+    if (!card().dataset.suggested) {
+      input.deliverable ||= 'Return the result and a short note on how you checked it.';
+      input.timing ||= 'Propose a delivery date in your application.';
+    }
+    fill(input);
     const { task, helper, deliverable, timing, budget } = input;
     const description = [
       task && `Outcome:\n${task}`,
@@ -157,5 +171,9 @@ window.guestComposer = (() => {
   }
 
   window.addEventListener('pageshow', current);
-  return { preview, resolve, forget, mount, example };
+  function unrelated(query) {
+    const draft = read();
+    return draft && (query.size !== 1 || draft.ref !== query.get('draft_ref'));
+  }
+  return { preview, resolve, forget, mount, example, unrelated };
 })();

@@ -342,3 +342,52 @@ test('illustrative signup check precedes the chooser and prefills an editable ta
   await expect(page.locator('select[name=category]')).toHaveValue('testing');
   await expect(page.locator('#jobBudgetAmount')).toHaveValue('35');
 });
+
+test('a short task gets editable evidence and timing suggestions, never invented fees', async ({ page }) => {
+  await page.locator('#guided-task-need').fill('Check the new FAQ');
+  await draftButton(page).click();
+  const description = page.locator('#task-preview .draft-description');
+  await expect(description).toContainText('Evidence:', { timeout: 900 });
+  await expect(description).toContainText('Timing:');
+  await expect(page.locator('#task-preview')).toContainText('Set a fixed amount before posting');
+  await page.getByRole('button', { name: 'Edit draft' }).click();
+  const evidence = await page.locator('#guided-task-deliverable').inputValue();
+  const timing = await page.locator('#guided-task-timing').inputValue();
+  expect(evidence).toMatch(/result/i);
+  expect(timing).toMatch(/propose/i);
+  await page.locator('#guided-task-timing').fill('Within 24 hours');
+  await draftButton(page).click();
+  await expect(description).not.toContainText(timing);
+  await expect(description).toContainText('Within 24 hours');
+});
+
+test('expiring an earlier draft does not erase a new task being typed', async ({ page }) => {
+  await page.clock.install();
+  await privatePreview(page);
+  await page.getByRole('button', { name: 'Edit draft' }).click();
+  await page.locator('#guided-task-need').fill('New input not yet previewed');
+  await page.clock.fastForward('31:00');
+  await expect(page.locator('#guided-task-need')).toHaveValue('New input not yet previewed', { timeout: 800 });
+  expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
+});
+
+test('canceling a different posting route cannot clear a private task', async ({ page }) => {
+  const ref = await privatePreview(page);
+  await page.evaluate(() => saveSession('intake-test-only', { id: 501, name: 'Intake Tester', role: 'employer' }));
+  await page.goto('/#/post-job?template=website_qa');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.goto('/#/post-job?draft_ref=' + ref);
+  await expect(page.locator('#job-title')).toHaveValue('PrivateCanary', { timeout: 900 });
+});
+
+test('an open signed-in post form expires its saved copy only once without destroying edits', async ({ page }) => {
+  await page.clock.install();
+  const ref = await privatePreview(page);
+  await page.evaluate(() => saveSession('intake-test-only', { id: 501, name: 'Intake Tester', role: 'employer' }));
+  await page.goto('/#/post-job?draft_ref=' + ref);
+  await page.locator('#job-title').fill('Buyer edit');
+  await page.clock.fastForward('31:00');
+  expect(await page.locator('#toasts').getByText(/draft expired/).count()).toBe(1);
+  await expect(page.locator('#job-title')).toHaveValue('Buyer edit');
+  expect(await page.evaluate(() => sessionStorage.getItem('ghh_guided_task_draft'))).toBeNull();
+});
