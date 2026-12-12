@@ -213,6 +213,7 @@
   <link rel="stylesheet" href="/base.css?v=20260525-css-cachefix">
   <link rel="stylesheet" href="/style.css?v=20261006-intake">
   <link rel="stylesheet" href="/app.css?v=20260914">
+  <link rel="stylesheet" href="/controls.css?v=1">
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.dispatchEvent(new Event('google-identity-loaded'))"></script>
   <link rel="alternate" type="application/rss+xml" title="GoHireHumans Blog" href="/feed.xml">
   <link rel="alternate" type="application/atom+xml" title="GoHireHumans Blog" href="/atom.xml">
@@ -956,6 +957,7 @@ function startTaskDraft(templateKey, source = 'homepage_concierge') {
   if (templateKey) trackEvent('first_task_template_selected', { source, template: templateKey });
   if (!templateKey) trackEvent('first_task_blank_form_opened', { source });
   const suffix = templateKey ? '?template=' + encodeURIComponent(templateKey) : '';
+  if (!suffix && !requireAuth('post-job')) return;
   navigate('#/post-job' + suffix);
 }
 function markGuidedTaskIntakeStart(fieldName) {
@@ -5070,6 +5072,17 @@ function routeView(path, hash, segments) {
   if (path === '/register') return renderAuth('register');
   if (path === '/forgot-password') return renderPasswordRecovery('forgot');
   if (path === '/reset-password') return renderPasswordRecovery('reset');
+  // The plain public header action starts a draft. Template and saved
+  // links retain their own resume behavior; signed-in buyers still post directly.
+  if (hash === '/post-job' && !isSignedIn()) {
+    history.replaceState(null, '', location.pathname + location.search + '#/');
+    render();
+    const current = currentRenderGuard();
+    requestAnimationFrame(() => {
+      if (current()) document.getElementById('guided-task-need')?.focus();
+    });
+    return;
+  }
   if (path === '/terms') return renderTerms();
   if (path === '/privacy') return renderPrivacy();
   if (path === '/guidelines') return renderGuidelines();

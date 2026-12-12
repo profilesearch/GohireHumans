@@ -1,0 +1,20 @@
+/* Shared form and keyboard affordances across the marketplace and sign-in. */
+#app :is(input.input, select.select, textarea, .auth2-card input:not([type=checkbox])) {
+  font-family: var(--font-body);
+  font-size: max(16px, 1rem);
+  min-height: 44px;
+  scroll-margin-block: 5rem 2rem;
+}
+#app :is(a, button, input, textarea, select, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--color-surface-2);
+}
+#app :is(.page-title, .detail-title, .auth2-title) {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+#app :is(.form-group, .card, .auth2-card) { min-width: 0; }
+@media (forced-colors: active) {
+  #app :focus-visible { outline-color: Highlight; }
+}
