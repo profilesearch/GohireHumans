@@ -257,6 +257,7 @@
   <div id="toasts" class="toast-container" role="status" aria-live="polite"></div>
   <script src="/config.js"></script>
   <script src="/product-clips.js" defer></script>
+  <script src="/buyer-steps.js?v=1"></script>
   <script>
 // ============================================================
 // GoHireHumans SPA — Two-Sided Marketplace
@@ -2684,6 +2685,7 @@ async function passwordResetAvailable() {
   catch (_) { return false; }
 }
 
+const authHome = `<div class="auth2-logo"><a class="lp-nav-logo" href="/">GoHireHumans<span class="lp-nav-logo-dot" aria-hidden="true">.</span></a></div>`;
 function renderAuth(mode) {
   const isLogin = mode === 'login';
   const redirect = getQuery().get('redirect') || '';
@@ -2694,17 +2696,41 @@ function renderAuth(mode) {
   const hasSavedJobDraft = isPostJobRedirect && (
     ['draft_title', 'draft_description', 'draft_skills', 'draft_budget', 'template'].some(k => (redirectQuery.get(k) || '').trim())
     || Boolean(String(storedDraft.title || '').trim() || String(storedDraft.description || '').trim()));
-  const authTitle = hasSavedJobDraft ? 'Your job draft is saved' : isPostJobRedirect ? 'Sign in to post a task' : (isLogin ? 'Welcome back' : 'Join GoHireHumans');
-  const authSubtitle = hasSavedJobDraft
-    ? 'Sign in or create a free account to review it. Nothing has been posted or charged.'
-    : (isLogin ? 'Sign in to your account' : (redirect ? 'Create an account to continue your selected task or application.' : 'Request QA, browse services, or offer your skills — free to join.'));
+  const action = isLogin ? 'Sign in' : 'Join';
+  // Display only. Don't copy a stored destination into the URL or consume it here.
+  let destination = redirect;
+  try { destination ||= sessionStorage.getItem('ghh_auth_intent') || ''; } catch (_) {}
+  const path = destination.split('?')[0];
+  const service = /^services\/(\d+)$/.exec(path);
+  const job = /^jobs\/(\d+)(\/applicants)?$/.exec(path);
+  let authTitle = isLogin ? 'Welcome back' : 'Join GoHireHumans';
+  let authSubtitle = isLogin ? 'Sign in to your account' : 'Hire or offer your skills. It’s free to join.';
+  if (hasSavedJobDraft) {
+    authTitle = 'Your job draft is saved';
+    authSubtitle = 'Sign in or create a free account to review it. Nothing has been posted or charged.';
+  } else if (isPostJobRedirect) {
+    authTitle = `${action} to post a task`;
+    authSubtitle = 'Review your task before publishing. Posting does not fund an order.';
+  } else if (service) {
+    authTitle = `${action} to review this service`;
+    authSubtitle = `<strong id="auth-service" aria-live="polite">Service #${service[1]}</strong><br>Check availability and the latest price next. Nothing is ordered until you confirm.`;
+  } else if (job?.[2]) {
+    authTitle = `${action} to review applicants`;
+    authSubtitle = `Return to the shortlist for job #${job[1]}. Reviewing does not hire anyone.`;
+  } else if (job) {
+    authTitle = `${action} to view this job`;
+    authSubtitle = `Return to job #${job[1]}. Workers need payout setup before applying. No application is sent automatically.`;
+  } else if (path === 'post-service') {
+    authTitle = `${action} to list a service`;
+    authSubtitle = 'Continue to your listing. Finish payout setup before buyers can order.';
+  }
   document.getElementById('app').innerHTML = `
     <div class="auth2-page">
       <div class="auth2-wrap">
-        <a class="auth2-logo" href="#/" onclick="event.preventDefault();navigate('#/')">${LOGO} GoHireHumans</a>
+        ${authHome}
         <div class="auth2-card">
           <h1 class="auth2-title">${authTitle}</h1>
-          <div class="auth2-sub">${authSubtitle}</div>
+          <div class="auth2-sub" style="overflow-wrap:anywhere">${authSubtitle}</div>
           ${GOOGLE_CLIENT_ID ? `
           <div class="auth2-google-wrap" id="google-signin-wrap" hidden>
             <div id="google-signin-btn" class="auth2-google-btn"></div>
@@ -2750,6 +2776,12 @@ function renderAuth(mode) {
         </div>
       </div>
     </div>`;
+  if (service) {
+    const label = document.getElementById('auth-service');
+    api('/' + path).then(s => {
+      if (String(s.id) === service[1] && s.title) label.textContent = s.title;
+    }).catch(() => {}); // Keep the ID if unavailable; the return route reads fresh details.
+  }
   if (isLogin) passwordResetAvailable().then(available => {
     const help = document.getElementById('forgot-password-help');
     if (available && help && document.getElementById('authForm')) help.hidden = false;
@@ -2783,7 +2815,7 @@ function renderPasswordRecovery(mode) {
   if (mode === 'reset') captureResetCapability();
   document.getElementById('app').innerHTML = `
     <div class="auth2-page"><div class="auth2-wrap">
-      <a class="auth2-logo" href="#/">${LOGO} GoHireHumans</a>
+      ${authHome}
       <div class="auth2-card">
         <h1 class="auth2-title">${mode === 'reset' ? 'Set a new password' : 'Forgot password?'}</h1>
         <p class="auth2-sub">${mode === 'reset' ? 'Choose a new password of at least 8 characters.' : 'Enter your email to request a reset link.'}</p>
@@ -2927,6 +2959,7 @@ async function renderDashboard() {
               <span>${I.dollar} ${formatOrderAmount(o)}</span>
               <span>${I.clock} ${relativeDate(o.created_at)}</span>
             </div>
+            ${buyerNext(o)}
           </div>`).join('')
       : `<div class="empty-state empty-state--compact"><p>No orders yet.</p></div>`;
 
@@ -3474,57 +3507,12 @@ async function renderJobApplicants(id) {
     appShell(`
       <a class="detail-back" href="#/my-jobs">${I.back} My Jobs</a>
       <h1 class="page-title mt-4">${esc(job.title)}</h1>
-      ${apps.length ? applicantList(job, apps) : `
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true">${I.inbox}</div>
-          <h2>No applications yet</h2>
-          <p>Share your job listing to get more applicants.</p>
-          <a class="btn btn-secondary" href="#/jobs/${esc(String(id))}">View Job Post</a>
-        </div>`}
+      ${applicantList(job, apps)}
     `, 'my-jobs');
   } catch(err) {
     if (!isCurrent()) return;
     shellError(err, 'my-jobs');
   }
-}
-
-// Show payout-ready applicants first when hiring is live; /hire re-checks.
-function jobAcceptsHires(job) {
-  return ['open', 'reviewing'].includes(job.status) && job.hiring_enabled === true
-    && !(job.budget_type === 'hourly' && !HOURLY_JOB_HIRING_ENABLED);
-}
-function applicantList(job, apps) {
-  const count = `${apps.length} applicant${apps.length !== 1 ? 's' : ''}`;
-  const cards = list => list.map(a => applicantCard(job, a)).join('');
-  if (!jobAcceptsHires(job)) return `<p class="page-desc">${count}</p>${cards(apps)}`;
-  const open = a => ['pending', 'shortlisted'].includes(a.status);
-  const ready = apps.filter(a => open(a) && a.worker_payout_ready === true);
-  const waiting = apps.filter(a => open(a) && a.worker_payout_ready !== true);
-  const rest = apps.filter(a => !open(a));
-  const group = (title, list) => list.length ? `<h2 class="dash-section-title mt-6">${title} (${list.length})</h2>${cards(list)}` : '';
-  return `<p class="page-desc">${count} · ${ready.length} ready to hire</p>
-    ${ready.length ? '' : `<div class="app-notice app-notice--boxed">${I.alert}<span>No applicant can be hired yet. Workers must finish payout setup first; a Hire button appears here as soon as one does.</span></div>`}
-    ${group('Ready to hire', ready)}${group('Waiting on payout setup', waiting)}${group('Other applicants', rest)}`;
-}
-function applicantCard(job, a) {
-  return `
-        <div class="card mb-4">
-          <div class="applicant">
-            <div class="avatar-md" aria-hidden="true">${esc((a.worker_name||'?').slice(0,2).toUpperCase())}</div>
-            <div class="applicant-body">
-              <div class="applicant-head">
-                <strong class="applicant-name">${esc(a.worker_name||'Worker')}</strong>
-                ${a.worker_rating ? `<span>${stars(a.worker_rating)}</span>` : ''}
-                ${statusBadge(a.status||'pending')}
-              </div>
-              <p class="applicant-message">${esc(a.cover_message||'')}</p>
-              ${safeExternalHref(a.portfolio_url) ? `<a class="text-sm" href="${esc(safeExternalHref(a.portfolio_url))}" target="_blank" rel="noopener">View Portfolio →</a>` : ''}
-            </div>
-            <div class="applicant-actions">
-              ${applicantHireAction(job, a)}
-            </div>
-          </div>
-        </div>`;
 }
 
 // Mirror job.hiring_enabled and payout readiness; /hire re-checks before charging.
@@ -3548,7 +3536,7 @@ async function handleHire(jobId, applicationId, budgetType, budgetAmount) {
   try {
     const status = await api('/payments/status');
     if (!status.employer_ready) {
-      showModal('Payment Required', 'You need to set up a payment method before hiring. Would you like to set up your payment method now?', () => navigate('#/payments'), 'Set Up Payment');
+      showModal('Add a card to hire', 'After setup, return to the applicants to review the total. Saving a card does not hire anyone or charge it.', () => navigate(`#/payments?shortlist=${jobId}`), 'Set Up Payment');
       return;
     }
   } catch(err) {
@@ -3568,7 +3556,7 @@ async function handleHire(jobId, applicationId, budgetType, budgetAmount) {
     <div class="modal">
       <div class="modal-title">Confirm Hire</div>
       <p class="modal-intro">
-        Hiring this worker will start the configured payment workflow for the first milestone.
+        Check the total for ${esc(document.querySelector(`[data-application="${Number(applicationId)}"] .applicant-name`)?.textContent || 'this worker')}. Confirming funds the first milestone and charges your payment method where configured.
       </p>
       <div class="form-group">
         <label class="label" for="milestone-desc">Milestone Description</label>
@@ -3746,6 +3734,7 @@ async function renderOrders() {
                 <span>${I.clock} ${relativeDate(o.created_at)}</span>
                 ${o.contract_type !== 'hourly' && o.deadline_at ? `<span${Number(o.is_overdue) ? ' class="text-error"' : ''}>${I.clock} ${esc(orderDeadlineLabel(o))}</span>` : ''}
               </div>
+              ${buyerNext(o)}
             </div>`).join('')}
         </div>` : `
         <div class="empty-state">
@@ -3818,6 +3807,7 @@ async function renderOrderDetail(id) {
         </div>
         ${actions ? `<div class="page-actions">${actions}</div>` : ''}
       </div>
+      ${buyerNext(order, true)}
 
       <div class="detail-body">
         <div class="detail-content">
@@ -4184,7 +4174,9 @@ async function renderPayments() {
     if (returnRole) paymentSetupEvent(returnRole, 'status_observed', returnRole === 'worker' ? workerMode : employerMode,
       (returnRole === 'worker' ? workerReady : employerReady) ? 'ready' : 'not_ready');
     const payoutAcct = statusData.worker_payout_status?.account_id;
-    const intent = applyPayoutReturnId(), applyReturnId = workerReady ? intent : null, workerFirst = !workerReady && (intent || payoutAcct);
+    const shortlist = query.get('shortlist');
+    const hiring = /^[1-9]\d*$/.test(shortlist) && !returnRole;
+    const intent = hiring ? null : applyPayoutReturnId(), applyReturnId = workerReady ? intent : null, workerFirst = !hiring && !workerReady && (intent || payoutAcct);
     const historyUnavailable = historyData === null;
     // escrow_history = funded orders; fees_paid are part of those charges.
     const history = Array.isArray(historyData?.escrow_history) ? historyData.escrow_history : [];
@@ -4219,6 +4211,7 @@ ${workerReady ? 'Update Bank Account' : 'Connect Bank Account'}
 </div>`;
     appShell(`
       <h1 class="page-title">Payments</h1>
+      ${hiring ? `<div class="callout mb-4" role="status"><strong>Hiring for job #${shortlist}</strong><p>${employerReady ? 'Choose Hire to review your total.' : 'Add a card under Pay for Services &amp; Jobs. Setup does not charge you.'}</p><a class="btn btn-${employerReady ? 'primary' : 'secondary'}" href="#/jobs/${shortlist}/applicants">Back to applicants</a></div>` : ''}
       ${applyReturnId ? `<div class="callout mb-4" role="status"><strong>You can apply now</strong><p>Your payouts are ready.</p><a class="btn btn-primary" href="#/jobs/${applyReturnId}?apply=1" onclick="consumeApplyPayoutReturn(${Number(applyReturnId)})">Back to job to apply</a></div>` : ''}
       ${workerFirst && intent ? `<div class="callout mb-4" role="status"><strong>Connect your bank account to apply</strong></div>` : ''}
       <p class="page-desc">Manage payment methods and worker payout setup. Workers receive the listed payout after accepted work is completed, reviewed, and released through GoHireHumans.</p>
@@ -5035,6 +5028,10 @@ let lastRoutedPath = null;
 let lastRoutedPage = '';
 function render() {
   captureResetCapability();
+  // Application notices use the API spelling. Canonicalize before sign-in and page tracking.
+  if (/^#\/jobs\/\d+\/applications(?:\?|$)/.test(location.hash)) {
+    history.replaceState(history.state, '', location.hash.replace('/applications', '/applicants'));
+  }
   const rawHash = location.hash;
   if (!isRouteHash(rawHash)) {
     // Skip link and in-page anchors only move focus.
