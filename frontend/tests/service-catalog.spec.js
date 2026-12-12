@@ -164,3 +164,42 @@ for (const [provider, fulfillment, expected] of [
     }
   });
 }
+
+for (const [kind, price, amount, estimate] of [
+  ['fixed', 25, '$25.00', '$26.00'], ['hourly', 12.50, '$12.50/hr', '$13.01'],
+]) {
+  test(`${kind} summary and order precede long copy; estimate is not the quote`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const item = { ...service, pricing_type: kind, price: kind === 'fixed' ? price : null, hourly_rate: price };
+    const { errors } = await fixture(page, () => empty, item);
+    await page.goto('/#/services/3925');
+    const action = page.getByRole('button', { name: 'Order This Service' });
+    await expect(action).toBeVisible();
+    const box = await action.boundingBox();
+    expect(box.y + box.height).toBeLessThan(844);
+    const detail = page.locator('.detail-page');
+    const before = (await detail.innerText()).split('About This Service')[0];
+    for (const fact of ['Scope', service.includes, 'Example output', 'illustration only', 'Delivery: 2 days',
+      'payout', amount, 'Estimated charge', estimate, 'where checkout is configured', 'current quote']) {
+      expect(before).toContain(fact);
+    }
+    if (kind === 'hourly') expect(before).toMatch(/1 hour.*not a cap/);
+    else expect(before).toContain('Fixed');
+    await expect(detail).toContainText('Research, edit and review.');
+    expect(errors).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`${kind}.png`) });
+  });
+}
+
+test('custom, missing and invalid amounts never imply a zero payout or charge', async ({ page }) => {
+  const detail = { ...service, includes: '', delivery_time_days: null, price: null };
+  await fixture(page, () => empty, detail);
+  for (const [pricing_type, price] of [['fixed', null], ['fixed', 0], ['fixed', 1.009], ['fixed', 1000000], ['custom', 25]]) {
+    Object.assign(detail, { pricing_type, price });
+    await page.goto('/#/services/3925');
+    await page.reload();
+    const order = page.locator('.svc-order-card');
+    await expect(order).toBeVisible();
+    expect(await order.innerText()).not.toMatch(/\$|Estimated charge|Delivery:|Same-day/);
+  }
+});

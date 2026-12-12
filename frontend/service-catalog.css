@@ -1,0 +1,9 @@
+/* Keep the order summary beside the listing on wide screens and in reading
+   order between the short scope and full description on narrow screens. */
+.service-offer { overflow-wrap: anywhere; }
+.service-offer > * { min-width: 0; }
+@media (min-width: 901px) {
+  .service-offer > .detail-sidebar { grid-column: 2; grid-row: 1 / 3; }
+}
+#srv-other { width: 1.15rem; height: 1.15rem; accent-color: var(--color-primary); }
+label:has(> #srv-other) { min-height: 44px; cursor: pointer; }
