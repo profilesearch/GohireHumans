@@ -5316,6 +5316,10 @@ let lastRoutedPath = null;
 let lastRoutedPage = '';
 function render() {
   captureResetCapability();
+  // Application notices use the API spelling. Canonicalize before sign-in and page tracking.
+  if (/^#\/jobs\/\d+\/applications(?:\?|$)/.test(location.hash)) {
+    history.replaceState(history.state, '', location.hash.replace('/applications', '/applicants'));
+  }
   const rawHash = location.hash;
   if (!isRouteHash(rawHash)) {
     // Skip link and in-page anchors only move focus.

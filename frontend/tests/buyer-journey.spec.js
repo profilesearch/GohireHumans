@@ -77,3 +77,30 @@ test('worker, draft and generic registration have distinct return copy', async (
     await expect(page.locator('.auth2-sub')).not.toContainText('Request QA');
   }
 });
+
+const job = { id: 42, title: 'Proofread the guide', employer_id: buyer.id, status: 'reviewing',
+  hiring_enabled: true, budget_amount: 25, budget_type: 'fixed' };
+const applicant = { id: 23, status: 'pending', worker_name: 'Sam', worker_payout_ready: true,
+  suggested_rank: 1, suggestion_reasons: ['Detailed message'] };
+
+for (const source of ['inbox', 'notification link', 'digest']) {
+  test(`${source} returns a signed-out buyer to exactly one shortlist`, async ({ page }) => {
+    const link = '/jobs/42/applications'; // new_application and both reminders use this API spelling
+    const { errors, calls, writes } = await sandbox(page, path => ({
+      '/notifications': [{ id: 19, title: 'New application', link }],
+      '/notifications/19/read': { ok: true }, '/jobs/42': job, [link]: [applicant],
+    })[path]);
+    await page.goto('/#' + (source === 'inbox' ? '/notifications' : source === 'digest' ? '/jobs/42/applicants' : link));
+    if (source !== 'inbox') await expect(page.locator('.auth2-sub')).toContainText('shortlist for job #42');
+    expect(calls.some(c => c.path === link)).toBe(false);
+    await authenticate(page);
+    if (source === 'inbox') {
+      await page.getByRole('button', { name: /New application/ }).press('Enter');
+    }
+    await expect(page).toHaveURL(/#\/jobs\/42\/applicants$/);
+    await expect(page.locator('.applicant-name')).toHaveText('Sam');
+    expect(calls.filter(c => c.path.startsWith('/jobs/')).map(c => c.path).sort()).toEqual(['/jobs/42', link]);
+    expect(writes()).toEqual(source === 'inbox' ? ['/auth/login', '/notifications/19/read'] : ['/auth/login']);
+    expect(errors).toEqual([]);
+  });
+}
