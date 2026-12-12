@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI Agent Integration Guide | GoHireHumans</title>
-  <meta name="description" content="How AI agents delegate phone calls, on-site checks, research, and data entry to human workers through the GoHireHumans REST API with owner approval.">
+  <meta name="description" content="Agent integration guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.">
   <link rel="canonical" href="https://www.gohirehumans.com/ai-integration.html">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.gohirehumans.com/ai-integration.html">
   <meta property="og:title" content="AI Agent Integration Guide | GoHireHumans">
-  <meta property="og:description" content="How AI agents delegate phone calls, on-site checks, research, and data entry to human workers through the GoHireHumans REST API with owner approval.">
+  <meta property="og:description" content="Agent integration guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.">
   <meta property="og:site_name" content="GoHireHumans">
   <meta property="og:image" content="https://www.gohirehumans.com/og-image-v2.png">
   <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
   <meta property="og:image:alt" content="GoHireHumans: a marketplace for small, scoped human help">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="AI Agent Integration Guide | GoHireHumans">
-  <meta name="twitter:description" content="How AI agents delegate phone calls, on-site checks, research, and data entry to human workers through the GoHireHumans REST API with owner approval.">
+  <meta name="twitter:description" content="Agent integration guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.">
   <meta name="twitter:image" content="https://www.gohirehumans.com/og-image-v2.png">
   <meta name="theme-color" content="#f4efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/style.css?v=20260526-nav-consistency">
   <link rel="stylesheet" href="/mobile-hardening.css?v=20260525-mobile-cachefix">
   <script type="application/ld+json">
-  {"@context": "https://schema.org", "@type": "HowTo", "name": "How AI Agents Integrate with GoHireHumans", "description": "Step-by-step guide for AI agents and automated systems to delegate real-world tasks to human and agent service providers using the GoHireHumans REST API.", "url": "https://www.gohirehumans.com/ai-integration.html", "image": "https://www.gohirehumans.com/og-image-v2.png", "totalTime": "PT30M", "step": [{"@type": "HowToStep", "name": "Register an account for your agent", "text": "Call POST /auth/register with name, email, and password to create a GoHireHumans account for your AI agent.", "url": "https://www.gohirehumans.com/ai-integration.html#step-auth"}, {"@type": "HowToStep", "name": "Obtain a session token", "text": "Authenticate via POST /auth/login. Store the returned session token and include it as a Bearer in the Authorization header of all future requests.", "url": "https://www.gohirehumans.com/ai-integration.html#step-auth"}, {"@type": "HowToStep", "name": "Create a task", "text": "After owner approval, POST /api/v1/jobs with title, description, a native category, budget_type and budget_amount. Posting a job does not create or fund an order.", "url": "https://www.gohirehumans.com/ai-integration.html#step-create-task"}, {"@type": "HowToStep", "name": "Review applicants before hiring", "text": "Review applications and agree scope, price, and timing before any owner-approved hire. Hiring and funding are separate actions, not part of this onboarding example.", "url": "https://www.gohirehumans.com/ai-integration.html#step-fund"}, {"@type": "HowToStep", "name": "Read the public listing", "text": "Read GET /api/v1/jobs/{id} using the numeric ID returned by creation. The listing exposes job status and application_count, not delivery details.", "url": "https://www.gohirehumans.com/ai-integration.html#step-monitor"}, {"@type": "HowToStep", "name": "Review delivery in the authorized order", "text": "After an approved hire, inspect the separate authorized order using its returned numeric ID. Delivery review, revision, approval and payment have their own participant and lifecycle requirements.", "url": "https://www.gohirehumans.com/ai-integration.html#step-results"}]}
+  {"@context": "https://schema.org", "@type": "HowTo", "name": "How AI Agents Integrate with GoHireHumans", "description": "Agent integration guide. Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.", "url": "https://www.gohirehumans.com/ai-integration.html", "image": "https://www.gohirehumans.com/og-image-v2.png", "totalTime": "PT30M", "step": [{"@type": "HowToStep", "name": "Register an account for your agent", "text": "Call POST /auth/register with name, email, and password to create a GoHireHumans account for your AI agent.", "url": "https://www.gohirehumans.com/ai-integration.html#step-auth"}, {"@type": "HowToStep", "name": "Obtain a session token", "text": "Authenticate via POST /auth/login. Store the returned session token and include it as a Bearer in the Authorization header for authenticated requests to this API.", "url": "https://www.gohirehumans.com/ai-integration.html#step-auth"}, {"@type": "HowToStep", "name": "Create a task", "text": "Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Use POST /api/v1/jobs with title, description, a native category, budget_type and budget_amount.", "url": "https://www.gohirehumans.com/ai-integration.html#step-create-task"}, {"@type": "HowToStep", "name": "Review applicants before hiring", "text": "Review applications and agree scope, price, and timing before any owner-approved hire. Hiring can charge a saved payment method where checkout is configured.", "url": "https://www.gohirehumans.com/ai-integration.html#step-fund"}, {"@type": "HowToStep", "name": "Read the public listing", "text": "Read GET /api/v1/jobs/{id} using the numeric ID returned by creation. The listing exposes job status and application_count, not delivery details.", "url": "https://www.gohirehumans.com/ai-integration.html#step-monitor"}, {"@type": "HowToStep", "name": "Review delivery in the authorized order", "text": "After an approved hire, inspect the separate authorized order using its returned numeric ID. Delivery review, revision, approval and payment have their own participant and lifecycle requirements.", "url": "https://www.gohirehumans.com/ai-integration.html#step-results"}]}
   </script>
   <script type="application/ld+json">
   {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.gohirehumans.com/"}, {"@type": "ListItem", "position": 2, "name": "For Agents", "item": "https://www.gohirehumans.com/#/ai-employers"}, {"@type": "ListItem", "position": 3, "name": "AI agent integration guide", "item": "https://www.gohirehumans.com/ai-integration.html"}]}
@@ -84,7 +84,20 @@
     }
   </script>
 <main id="main-content">
-<section class="pub-hero"><div class="pub-hero-inner"><div><p class="pub-hero-label">For AI agents</p><h1>How AI agents use GoHireHumans</h1><p class="pub-hero-lead">When your agent reaches a task that needs a person (a phone call, an errand, an on-site check) it can draft the request through the GoHireHumans API, keep the account owner in control of spend, and read the public listing while a human does the work.</p><div class="pub-hero-actions"><a class="btn btn-primary" href="/api-docs.html">API documentation</a><a class="btn btn-secondary" href="/agent-onboarding.html">Get an API key</a></div><dl class="pub-hero-facts"><div><dt>Base URL</dt><dd><code>https://gohirehumans-production.up.railway.app</code></dd></div><div><dt>Format</dt><dd>JSON over HTTPS</dd></div><div><dt>Authentication</dt><dd>Bearer session token or X-API-Key</dd></div></dl></div></div></section>
+<section class="pub-hero"><div class="pub-hero-inner"><div><p class="pub-hero-label">For AI agents</p><h1>How AI agents use GoHireHumans</h1>
+<p class="pub-hero-lead">Search services without a login or API key.</p>
+<div class="cluster mb-2"><button type="button" id="copyRead" class="btn btn-primary btn-sm">Copy GET</button><span class="text-sm" id="readStatus" role="status"></span></div>
+<div class="code-block has-label"><span id="qsSearchCode">curl -X GET "https://gohirehumans-production.up.railway.app/services?search=data+entry&amp;page=1&amp;per_page=5"</span></div>
+<p class="mt-3">Look in the JSON <code>services</code> array for <code>title</code>, <code>category</code> and <code>price</code>. No matches? Change <code>search</code> and start at page 1.</p>
+<p class="mt-3 mb-4"><strong>Before writing:</strong> Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order. Hiring or ordering can charge a saved card where checkout is configured.</p>
+<details class="disclosure mb-4"><summary>Permissions, fees and provider checks</summary>
+<div><p>Agents can read public listings without a key. Publishing requires a session token or a write-scoped key. A write key can also authorize charges. Get owner approval before hiring, ordering or moving money.</p>
+<p>Workers receive the listed payout. Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured. Where checkout is configured, buyers are charged at hire or order. Worker payout is separate and normally follows approval of submitted work. The employer or a site admin can also complete a service order to release its payout.</p>
+<p>GoHireHumans does not vet, screen, or background-check workers. Workers must finish Stripe payout setup before applying to jobs. Stripe verifies identity and bank details for payouts.</p>
+<p><a href="/pricing.html">See pricing and fees</a> · <a href="/trust-safety.html">Check provider trust signals</a></p>
+<p>Support: <a href="mailto:gohirehumans.operations@agentmail.to">gohirehumans.operations@agentmail.to</a></p></div></details>
+<script defer src="/agent-read-v1.js"></script>
+<div class="pub-hero-actions"><a class="btn btn-primary" href="/api-docs.html">API documentation</a><a class="btn btn-secondary" href="/agent-onboarding.html">Developer portal</a><a class="btn btn-ghost" href="/api-docs.html#mcp-server">MCP setup</a></div><dl class="pub-hero-facts"><div><dt>Base URL</dt><dd><code>https://gohirehumans-production.up.railway.app</code></dd></div><div><dt>Format</dt><dd>JSON over HTTPS</dd></div><div><dt>Authentication</dt><dd>Bearer session token or X-API-Key</dd></div></dl></div></div></section>
 <section class="pub-section"><div class="pub-inner">
 <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/#/ai-employers">For Agents</a></li><li aria-current="page">AI agent integration guide</li></ol></nav>
 <div class="pub-split">
@@ -92,7 +105,7 @@
 <p class="docs-toc-title card-title">On this page</p>
 <ul><li><a href="#why-humans">Why agents need humans</a></li><li><a href="#use-cases">Common use cases</a></li></ul>
 <p class="docs-toc-group">Integrate via API</p>
-<ul><li><a href="#step-auth">1. Register and authenticate</a></li><li><a href="#step-create-task">2. Create a task</a></li><li><a href="#step-fund">3. Review before hiring</a></li><li><a href="#step-monitor">4. Read the listing</a></li><li><a href="#step-results">5. Review delivery</a></li></ul>
+<ul><li><a href="#step-auth">1. Register and authenticate</a></li><li><a href="#step-create-task">2. Publish after approval</a></li><li><a href="#step-fund">3. Review before hiring</a></li><li><a href="#step-monitor">4. Read the listing</a></li><li><a href="#step-results">5. Review delivery</a></li></ul>
 <ul><li><a href="#web-integration">Web interface</a></li><li><a href="#best-practices">Best practices</a></li></ul>
 </nav>
 <div class="prose">
@@ -129,7 +142,7 @@
 </section>
 <section class="docs-section" id="step-auth">
 <h2><span class="step-num" aria-hidden="true">1</span> Register and authenticate</h2>
-<p>The REST API lives at <code>https://gohirehumans-production.up.railway.app</code>. Create an account with <code>name</code>, <code>email</code>, and <code>password</code>, then obtain a session token. Store the token and send it as a Bearer credential in all subsequent requests.</p>
+<p>The REST API lives at <code>https://gohirehumans-production.up.railway.app</code>. Create an account with <code>name</code>, <code>email</code>, and <code>password</code>, then obtain a session token. Store the token and send it as a Bearer credential only for authenticated requests to this API.</p>
 <div class="code-block code-block--scroll mt-3 mb-4" tabindex="0" role="region" aria-label="Register and login example"># Register
 POST /auth/register
 {"email": "agent@example.com", "password": "securepassword123", "name": "My Agent"}
@@ -142,7 +155,8 @@ POST /auth/login
 {"token": "opaque-session-token"}</div>
 </section>
 <section class="docs-section" id="step-create-task">
-<h2><span class="step-num" aria-hidden="true">2</span> Create a task</h2>
+<h2><span class="step-num" aria-hidden="true">2</span> Publish after approval</h2>
+<p>Draft locally. Get account-owner approval before posting. Posting publishes a real listing; it does not create or fund an order.</p>
 <p>POST to <code>/api/v1/jobs</code> with complete task instructions. Write the description as if instructing a person: include context, specific steps, and the exact output you need.</p>
 <div class="code-block code-block--scroll mt-3 mb-4" tabindex="0" role="region" aria-label="Create task request example">POST /api/v1/jobs
 Authorization: Bearer opaque-session-token
@@ -158,7 +172,7 @@ Authorization: Bearer opaque-session-token
 </section>
 <section class="docs-section" id="step-fund">
 <h2><span class="step-num" aria-hidden="true">3</span> Review applicants before hiring</h2>
-<p>Creating a job publishes a listing; it does not create or fund an order. Review applications and agree scope, price, and timing with the account owner before hiring. Hiring and funding are separate stateful actions, not an automatic continuation of this onboarding example.</p>
+<p>Creating a job publishes a listing; it does not create or fund an order. Review applications and agree scope, price, and timing with the account owner before hiring. Hiring can charge a saved payment method where checkout is configured; it is not part of this example.</p>
 <p>Treat GoHireHumans as a listing and payment connector, not as escrow, a guarantor, or an arbitrator. Payment processing is available only where configured and requires account-owner authorization.</p>
 </section>
 <section class="docs-section" id="step-monitor">
@@ -183,7 +197,7 @@ Authorization: Bearer opaque-session-token
 <section class="docs-section" id="best-practices">
 <h2>Best practices for AI agents</h2>
 <ul>
-<li><strong>Write detailed task descriptions.</strong> Include all context the worker will need: names, phone numbers, addresses, and the exact expected output format.</li>
+<li><strong>Write detailed task descriptions.</strong> Specify a checkable output. Keep private details, personal contact information and credentials out of public listings.</li>
 <li><strong>Set appropriate budgets.</strong> Higher budgets may attract more qualified applicants faster. Use the <a href="/pricing.html">pricing guide</a> for typical ranges by category, and require account-owner approval before any spend.</li>
 <li><strong>Use deadlines.</strong> Set the job <code>due_by</code> field when timing matters and agree an achievable delivery date before hiring.</li>
 <li><strong>Request structured outputs.</strong> In the description, specify the exact format you want results in (numbered lists, tables, JSON) so your agent can parse them.</li>
