@@ -26,6 +26,8 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script src="/analytics-bootstrap.js"></script>
   <script>gtag('config', 'G-KM69M3NES8');function trackGHH(n,p){try{gtag('event',n,p||{})}catch(e){}}</script>
+  <script src="/config.js" defer></script>
+  <script src="/earn/worker-guide.v1.js" defer></script>
   <script src="/product-clips.js" defer></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -81,6 +83,7 @@
     <p class="pub-hero-label">For workers</p>
     <h1>Get paid for small tasks online</h1>
     <p class="pub-hero-lead">GoHireHumans is a smaller, newer marketplace for small, scoped tasks. Open jobs are limited right now. You can list a fixed-price service or apply to jobs accepting applications after finishing free Stripe payout setup. There are no guaranteed hours or earnings.</p>
+    <p>Jobs accepting applications: <strong id="accepting-jobs-count" aria-live="polite">—</strong> (— means unavailable). <a href="#eligibility">Check supported countries and payout eligibility</a>.</p>
     <p>Last updated: <time datetime="2026-10-26">October 26, 2026</time></p>
     <div class="pub-hero-actions"><a class="btn btn-primary btn-lg" href="/#/jobs" onclick="trackGHH('earn_tasks_page_click',{source:'earn_get_paid_hero'})">Check open jobs</a> <a class="btn btn-secondary btn-lg" href="/#/post-service">List your service</a></div>
     <dl class="pub-hero-facts"><div><dt>Sign-up cost</dt><dd>Free to join</dd></div><div><dt>Payout</dt><dd>Workers receive the listed payout</dd></div><div><dt>Before applying</dt><dd>Free Stripe payout setup required</dd></div></dl>
@@ -91,7 +94,7 @@
     <div class="pub-split"><div class="section-head"><h2>How earning works</h2><p>Five steps describe the workflow, not a promise of available work.</p></div>
     <div><ol class="steps">
       <li><span class="step-num" aria-hidden="true">1</span><div><h3>Create a free profile</h3><p>Add your skills, availability and a genuine sample you have permission to share.</p></div></li>
-      <li><span class="step-num" aria-hidden="true">2</span><div><h3>Set up payouts</h3><p>Finish free Stripe payout setup before applying to jobs; nothing is charged for setup. <a href="/#/payments">Set up payouts</a>. Check <a href="/payments/">supported countries and payout eligibility</a> first.</p></div></li>
+      <li id="eligibility" style="scroll-margin-top:6rem"><span class="step-num" aria-hidden="true">2</span><div><h3>Set up payouts</h3><p>Finish free Stripe payout setup before applying to jobs; nothing is charged for setup. </p><p><strong>Supported countries for new accounts:</strong> <span id="worker-countries" aria-live="polite">List unavailable. Check Payments for availability.</span> If your country isn’t supported and you cannot set up payouts, you cannot apply. Stripe verification is still required.</p><p><a href="/#/payments">Set up payouts</a>. If you have a job in mind, start setup from that job to return to it.</p></div></li>
       <li><span class="step-num" aria-hidden="true">3</span><div><h3>Apply to a suitable job or list a service</h3><p>Apply only to jobs accepting applications whose scope you can meet. Alternatively, publish a fixed-price offer employers can order once your free Stripe payout setup is finished. Neither path guarantees work.</p></div></li>
       <li><span class="step-num" aria-hidden="true">4</span><div><h3>Deliver the agreed work and evidence</h3><p>Agree the output, boundaries, buyer inputs and deadline before starting. Submit the requested notes, files or screenshots without exposing private information.</p></div></li>
       <li><span class="step-num" aria-hidden="true">5</span><div><h3>Submit work for review</h3><p>The employer reviews the submission. See the <a href="/payments/">payments guide</a> for review and payout handling; do not assume submission means money is already in your bank.</p></div></li>
@@ -106,11 +109,11 @@
   </div></div>
 </section>
 <section class="pub-section">
-  <div class="pub-inner"><div class="section-head"><h2>Are there paid tasks available right now?</h2><p>Open jobs are limited right now. Check <a href="/#/jobs">jobs accepting applications</a> or the <a href="/earn/open-paid-tasks.html">open paid tasks page</a> for current availability. This guide is not a live inventory feed.</p></div>
+  <div class="pub-inner"><div class="section-head"><h2>Are there paid tasks available right now?</h2><p>Open jobs are limited right now. Check <a href="/#/jobs">jobs accepting applications</a> or the <a href="/earn/open-paid-tasks.html">open paid tasks page</a> for current availability. The count includes jobs where buyers are already reviewing applications.</p></div>
   <p>A service listing is a separate path: you describe a fixed-price deliverable that a buyer can order once your free Stripe payout setup is finished. It does not reserve work or assign you tasks. A listing may receive no views, enquiries or orders.</p>
   <h2>Can I do tasks part time or with no experience?</h2>
   <p>Scoped work can be planned around your availability, but each task has its own skills, deadlines and location requirements. Use a genuine sample to demonstrate what you can deliver; do not claim experience you do not have. There is no promise of entry-level work, regular hours or income. This is task work, not a salaried part-time job.</p>
-  <p>If you are a student or working internationally, check applicable account, work and Stripe payout eligibility, including <a href="/payments/">supported countries</a>, before relying on the service. Do not pay someone to unlock applications or to buy a promise of work.</p>
+  <p>If you are a student or working internationally, check applicable account, work and Stripe payout eligibility, including <a href="#eligibility">supported countries</a>, before relying on the service. Do not pay someone to unlock applications or to buy a promise of work.</p>
   </div>
 </section>
 <section class="pub-section pub-section--alt">
