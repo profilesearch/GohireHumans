@@ -13,6 +13,14 @@ function parseFixedUsdDraftBudget(budget) {
   return match ? match[1].replace(/,/g, '') : '';
 }
 
+// Job titles hold 100 characters: end a longer task on a whole word, never inside one.
+function draftTitle(text) {
+  text = text.trim().replace(/\s+/g, ' ');
+  if (text.length <= 100) return text;
+  const words = text.slice(0, 100).replace(/[\s,;:.-]*\s\S*$/, '');
+  return words.slice(0, 99) + '…';
+}
+
 // One private task per tab. Only an opaque reference crosses the SPA auth boundary.
 window.guestComposer = (() => {
   const key = 'ghh_guided_task_draft';
@@ -130,7 +138,7 @@ window.guestComposer = (() => {
       timing && `Timing:\n${timing}`,
       budget && `Budget preference:\n${budget}`
     ].filter(Boolean).join('\n\n');
-    const draft = save({ input, category: input.category, title: (task || deliverable).replace(/\s+/g, ' ').slice(0, 100),
+    const draft = save({ input, category: input.category, title: draftTitle(task || deliverable),
       description, required_skills: helper, budget_amount: parseFixedUsdDraftBudget(budget), budget_type: 'fixed' });
     mount();
     show(draft);
