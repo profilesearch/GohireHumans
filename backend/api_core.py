@@ -6975,22 +6975,25 @@ def _prepare_payout_release_attempt(db, hold_id, amount_cents, worker_id):
     ).fetchone(), "prepared"
 
 
-def _finish_payout_attempt_without_transfer(db, attempt, error_code):
-    if db.in_transaction:
-        db.commit()
-    db.execute("BEGIN IMMEDIATE")
+def _finish_payout_attempt_without_transfer(
+    db, attempt, error_code, error_message="Payout processor was not called.", joined=False
+):
+    if not joined:  # reconciliation already holds BEGIN IMMEDIATE over the evidence and thaw
+        if db.in_transaction:
+            db.commit()
+        db.execute("BEGIN IMMEDIATE")
     try:
         updated = db.execute(
             """UPDATE payout_release_attempts
                SET status='failed', lifecycle_status='completed', error_code=?,
-                   error_message='Payout processor was not called.',
+                   error_message=?,
                    updated_at=datetime('now'), lifecycle_completed_at=datetime('now')
                WHERE id=? AND status='prepared' AND manual_review_required=0""",
-            [error_code, attempt["id"]],
+            [error_code, error_message, attempt["id"]],
         )
         if updated.rowcount != 1:
             raise FundingReconciliationRequired(
-                "Payout attempt changed before the pre-processor failure was recorded."
+                "Payout attempt changed before failure was recorded."
             )
         db.commit()
     except Exception:
@@ -7123,19 +7126,7 @@ def _record_payout_processor_success(db, prepared_attempt, transfer):
             raise FundingReconciliationRequired(
                 "Processor transfer conflicts with durable payout bindings."
             )
-        updated = db.execute(
-            """UPDATE payout_release_attempts
-               SET status='processor_succeeded', processor_transfer_id=?,
-                   processor_status='succeeded', evidence_source='processor_create',
-                   processor_evidence_at=datetime('now'), updated_at=datetime('now')
-               WHERE id=? AND status='prepared' AND manual_review_required=0
-                 AND processor_transfer_id IS NULL""",
-            [transfer_id, current["id"]],
-        )
-        if updated.rowcount != 1:
-            raise FundingReconciliationRequired(
-                "Payout attempt changed before processor success was recorded."
-            )
+        _set_payout_processor_success(db, current, transfer_id, "processor_create")
         current = db.execute(
             "SELECT * FROM payout_release_attempts WHERE id=?", [current["id"]]
         ).fetchone()
@@ -7164,10 +7155,27 @@ def _record_payout_processor_success(db, prepared_attempt, transfer):
     ).fetchone()
 
 
-def _commit_payout_release_attempt(db, attempt):
-    if db.in_transaction:
-        db.commit()
-    db.execute("BEGIN IMMEDIATE")
+def _set_payout_processor_success(db, attempt, transfer_id, source):
+    updated = db.execute(
+        """UPDATE payout_release_attempts
+           SET status='processor_succeeded', processor_transfer_id=?,
+               processor_status='succeeded', evidence_source=?,
+               processor_evidence_at=datetime('now'), updated_at=datetime('now')
+           WHERE id=? AND status='prepared' AND manual_review_required=0
+             AND processor_transfer_id IS NULL""",
+        [transfer_id, source, attempt["id"]],
+    )
+    if updated.rowcount != 1:
+        raise FundingReconciliationRequired(
+            "Payout attempt changed before processor success was recorded."
+        )
+
+
+def _commit_payout_release_attempt(db, attempt, joined=False):
+    if not joined:  # reconciliation records processor evidence in this same transaction
+        if db.in_transaction:
+            db.commit()
+        db.execute("BEGIN IMMEDIATE")
     try:
         current = db.execute(
             "SELECT * FROM payout_release_attempts WHERE id=?", [attempt["id"]]
@@ -7315,6 +7323,82 @@ def _acquire_order_lifecycle_write_gate(db, order_id):
     return order, gate
 
 
+def _payout_transfer_metadata(attempt):
+    return {
+        "order_id": str(attempt["order_id"]),
+        "milestone_id": str(attempt["milestone_id"] or ""),
+        "hold_id": str(attempt["hold_id"]),
+        "payout_release_attempt_id": str(attempt["id"]),
+        "request_fingerprint": attempt["request_fingerprint"],
+    }
+
+
+def _validate_payout_reconciliation(db, attempt):
+    """Only an interrupted create or transport uncertainty can be cleared by listing."""
+    current = db.execute(
+        "SELECT * FROM payout_release_attempts WHERE id=?", [attempt["id"]]
+    ).fetchone()
+    conflicts = db.execute(
+        "SELECT conflict_type FROM payout_release_conflict_evidence WHERE attempt_id=?",
+        [attempt["id"]],
+    ).fetchall()
+    prepared = (attempt["status"] == "prepared" and not attempt["manual_review_required"]
+                and attempt["lifecycle_status"] == "pending" and not attempt["error_code"]
+                and not conflicts)
+    ambiguous = (attempt["status"] == "unknown" and attempt["manual_review_required"]
+                 and attempt["lifecycle_status"] == "manual_review"
+                 and attempt["error_code"] in ("processor_outcome_ambiguous", "processor_outcome_unclassified")
+                 and [row[0] for row in conflicts] == [attempt["error_code"]])
+    prior = db.execute(
+        """SELECT 1 FROM payout_transfers WHERE release_attempt_id=? OR idempotency_key=?
+           OR (order_id=? AND milestone_id IS ? AND transfer_type='escrow_release') LIMIT 1""",
+        [attempt["id"], attempt["processor_idempotency_key"], attempt["order_id"], attempt["milestone_id"]],
+    ).fetchone()
+    matches, _, hold = _payout_current_snapshot_matches(db, attempt, "held")
+    if (current != attempt or not (prepared or ambiguous) or prior or not matches or hold is None
+            or attempt["processor_transfer_id"] is not None or attempt["processor_status"] is not None
+            or hold["release_attempt_id"] is not None or hold["stripe_transfer_id"] is not None
+            or hold["funding_attempt_id"] != attempt["funding_attempt_id"]
+            or hold["order_id"] != attempt["order_id"] or hold["milestone_id"] != attempt["milestone_id"]
+            or money_to_cents(hold["amount"]) != attempt["amount_cents"] or attempt["currency"] != "usd"):
+        raise FundingReconciliationRequired("Unsafe payout reconciliation.")
+    _assert_escrow_funding_conflict_free(db, hold["order_id"], hold["milestone_id"])
+    funding = _validate_live_hold_funding_provenance(db, hold)
+    worker, destination = attempt["worker_id"], attempt["destination_account_id"]
+    snapshots = _authoritative_payout_snapshots(db, hold, worker, destination)
+    _, fingerprint = _payout_release_request_fingerprint(hold, funding, worker, destination, snapshots)
+    operation = f"escrow-release:hold:{hold['id']}"
+    if (fingerprint != attempt["request_fingerprint"] or attempt["operation_key"] != operation
+            or attempt["processor_idempotency_key"] != f"{operation}:attempt:{attempt['attempt_number']}"):
+        raise FundingReconciliationRequired("Payout request no longer matches its hold.")
+    return hold["stripe_payment_intent_id"]
+
+
+def _apply_payout_reconciliation(db, attempt, transfer_id, observation):
+    # Never expose the intermediate prepared state, even if settlement fails.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        validate_required_payout_schema(db)
+        _validate_payout_reconciliation(db, attempt)
+        code = "payout_transfer_confirmed" if transfer_id else "payout_transfer_not_found"
+        _insert_payout_release_conflict_evidence(
+            db, attempt, code, observation, "processor_list", transfer_id,
+            "succeeded" if transfer_id else "not_found",
+        )
+        db.execute(
+            """UPDATE payout_release_attempts SET status='prepared', lifecycle_status='pending',
+               manual_review_required=0, error_code=NULL, error_message=NULL,
+               evidence_source='processor_list', last_reconciled_at=datetime('now') WHERE id=?""",
+            [attempt["id"]],
+        )
+        if transfer_id:
+            _set_payout_processor_success(db, attempt, transfer_id, "processor_list")
+            _commit_payout_release_attempt(db, attempt, joined=True)
+        else:
+            _finish_payout_attempt_without_transfer(
+                db, attempt, code, "No transfer found in complete listing.", joined=True)
+
+
 def _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id):
     attempt, mode = _prepare_payout_release_attempt(
         db, hold["id"], amount_cents, worker_id
@@ -7336,13 +7420,7 @@ def _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id):
         _finish_payout_attempt_without_transfer(db, attempt, "account_not_payout_ready")
         raise ValueError("Worker Stripe Connect account is not payout-ready.")
 
-    metadata = {
-        "order_id": str(attempt["order_id"]),
-        "milestone_id": str(attempt["milestone_id"] or ""),
-        "hold_id": str(attempt["hold_id"]),
-        "payout_release_attempt_id": str(attempt["id"]),
-        "request_fingerprint": attempt["request_fingerprint"],
-    }
+    metadata = _payout_transfer_metadata(attempt)
     try:
         transfer = stripe.Transfer.create(
             amount=attempt["amount_cents"],
