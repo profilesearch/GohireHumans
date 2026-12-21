@@ -187,3 +187,13 @@ for (const method of ['google-returning', 'google-new', 'email-returning', 'emai
     }
   }
 }
+
+test('a first Google sign-in on a password account says the old password is off', async ({ page }) => {
+  await signIn(page, 'google', null);
+  await expect(page.locator('#toasts')).toContainText('Welcome back!');
+  await expect(page.locator('#toasts')).not.toContainText('old password');
+  await page.evaluate(() => { fixtureUser.credentials_reset = true; });
+  await signIn(page, 'google', null);
+  await expect(page.locator('#toasts')).toContainText('your old password and API keys are off');
+  expect(await page.evaluate(() => 'credentials_reset' in state.user)).toBe(false);
+});
