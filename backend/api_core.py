@@ -4320,6 +4320,28 @@ def revoke_credentials(db, user_id):
     db.execute('UPDATE api_keys SET is_active=0 WHERE user_id=?', [user_id])
 
 
+def reset_unproven_credentials(db, user):
+    """First Google sign-in on a password account: Google proves the address, the password never did.
+
+    Anyone could have registered the address, so replace the password with an unusable one (not '', which
+    would also block an emailed reset) and revoke sessions, API keys and pending reset links. A password set
+    through an emailed reset link is already proven and stays. Runs in the caller's transaction.
+    """
+    if user['google_sub'] or not user['password_hash']:
+        return False
+    if db.execute("SELECT 1 FROM audit_log WHERE user_id=? AND action='password_reset_completed' LIMIT 1",
+                  [user['id']]).fetchone():
+        return False
+    db.execute("UPDATE users SET password_hash=?,updated_at=datetime('now') WHERE id=?",
+               [hash_password(secrets.token_urlsafe(32)), user['id']])
+    db.execute("UPDATE password_reset_tokens SET used_at=datetime('now') WHERE user_id=? AND used_at IS NULL",
+               [user['id']])
+    invalidate_password_reset_emails(db, user['id'])
+    revoke_credentials(db, user['id'])
+    audit(db, user['id'], 'google_join_credentials_reset', 'user', user['id'])
+    return True
+
+
 def authenticate_api_key(db):
     api_key = (getattr(_request_ctx, 'http_x_api_key', '') or os.environ.get('HTTP_X_API_KEY', '')).strip()
     if not api_key or not api_key.startswith('ghh_'):
@@ -11373,6 +11395,7 @@ def _handle_routes(db):
                 return error_response("Account deactivated", 403)
             user_id = existing['id']
             is_new_google_user = False
+            credentials_reset = reset_unproven_credentials(db, existing)
             # Update google_sub if not set
             db.execute("UPDATE users SET google_sub = ? WHERE id = ? AND (google_sub IS NULL OR google_sub = '')",
                        [google_sub, user_id])
@@ -11385,6 +11408,7 @@ def _handle_routes(db):
             user_id = cursor.lastrowid
             audit(db, user_id, "register_google", "user", user_id)
             is_new_google_user = True
+            credentials_reset = False
 
         token = generate_session_token()
         expires = session_expiry_timestamp()
@@ -11409,6 +11433,7 @@ def _handle_routes(db):
         user_data['worker_profile'] = row_to_dict(wp)
         user_data['employer_profile'] = row_to_dict(ep)
         user_data['is_new_user'] = is_new_google_user
+        user_data['credentials_reset'] = credentials_reset
         user_data['account_type'] = analytics_account_type(db, user_id, user['is_admin'])
 
         return json_response(user_data, 200 if existing else 201)

@@ -373,7 +373,7 @@ function consumeAuthIntent() {
 function handleGoogleCredential(response) {
   api('/auth/google', { method: 'POST', body: { credential: response.credential } })
     .then(data => {
-      const { token, is_new_user: isNewUser, ...user } = data;
+      const { token, is_new_user: isNewUser, credentials_reset: credentialsReset, ...user } = data;
       saveSession(token, user);
       if (isNewUser) {
         trackEvent('signup_completed', { source: 'google_auth', method: 'google' });
@@ -381,7 +381,7 @@ function handleGoogleCredential(response) {
         toast('Account created! Welcome to GoHireHumans.', 'success');
       } else {
         trackRecommendedEvent('login', { method: 'google' });
-        toast('Welcome back!', 'success');
+        toast(credentialsReset ? 'Welcome back! For safety, your old password and API keys are off. Forgot password sets a new one.' : 'Welcome back!', 'success');
       }
       navigate(consumeAuthIntent());
     })

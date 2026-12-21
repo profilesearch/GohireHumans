@@ -342,6 +342,81 @@ class PasswordResetTests(unittest.TestCase):
         after = self.db.execute('SELECT password_hash FROM users WHERE id=1').fetchone()['password_hash']
         self.assertEqual(before, after)
 
+    # First Google sign-in on a password account ends the earlier password, sessions and keys.
+    def google(self, email='a@example.com', sub='google-owner'):
+        identity = {'aud': 'client', 'iss': 'https://accounts.google.com', 'email': email, 'name': 'A',
+                    'sub': sub, 'email_verified': 'true'}
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(identity).encode()
+        with mock.patch.dict(os.environ, {'GOOGLE_CLIENT_ID': 'client'}), \
+                mock.patch.object(self.api.urllib.request, 'urlopen', return_value=response), \
+                mock.patch.object(self.api, 'send_welcome_email'):
+            return self.request('/auth/google', {'credential': 'c'})
+
+    def login(self, password):
+        return self.request('/auth/login', {'email': 'a@example.com', 'password': password})[0]
+
+    def me(self, token='', api_key=''):
+        return self.request('/profile', {}, method='GET', token=token, api_key=api_key)[0]
+
+    def test_registered_first_then_google_owner(self):
+        status, early = self.request('/auth/register', {
+            'email': 'owner@example.com', 'password': 'someone-elses-password', 'name': 'Early'})
+        self.assertEqual(status, 201, early)
+        self.assertEqual(self.me(early['token']), 200)
+        status, owner = self.google('owner@example.com')
+        self.assertEqual(status, 200, owner)
+        self.assertEqual(owner['id'], early['id'])
+        self.assertIs(owner['credentials_reset'], True)
+        self.assertNotIn('password_hash', owner)
+        self.assertEqual(self.me(owner['token']), 200)
+        self.assertEqual(self.me(early['token']), 401)
+        self.assertEqual(self.request('/auth/login', {
+            'email': 'owner@example.com', 'password': 'someone-elses-password'})[0], 401)
+
+    def test_join_revokes_password_session_and_api_key_once(self):
+        self.assertEqual(self.me('old-session'), 200)
+        self.assertEqual(self.google()[1]['credentials_reset'], True)
+        self.assertEqual(self.me('old-session'), 401)
+        self.assertEqual(self.me(api_key='ghh_old-key'), 401)
+        self.assertEqual(self.login('old-password'), 401)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM audit_log WHERE action='google_join_credentials_reset' AND user_id=1").fetchone()[0], 1)
+        # A later Google sign-in leaves the owner's other sessions alone.
+        first = self.google()[1]
+        self.assertIs(first['credentials_reset'], False)
+        self.assertIs(self.google()[1]['credentials_reset'], False)
+        self.assertEqual(self.me(first['token']), 200)
+
+    def test_owner_can_set_a_password_again_by_email(self):
+        self.google()
+        self.assertEqual(self.forgot()[0], 200)
+        self.assertEqual(self.reset(self.tokens[-1])[0], 200)
+        self.assertEqual(self.login('new-password'), 200)
+        self.assertIs(self.google()[1]['credentials_reset'], False)
+        self.assertEqual(self.login('new-password'), 200)
+
+    def test_password_already_proven_by_emailed_reset_is_kept(self):
+        self.forgot()
+        self.assertEqual(self.reset(self.tokens[-1])[0], 200)
+        self.assertIs(self.google()[1]['credentials_reset'], False)
+        self.assertEqual(self.login('new-password'), 200)
+
+    def test_pending_reset_link_dies_with_the_join(self):
+        self.forgot()
+        stale = self.tokens[-1]
+        self.google()
+        self.assertEqual(self.reset(stale)[0], 400)
+
+    def test_new_and_blocked_accounts_are_untouched(self):
+        status, new = self.google('new@example.com', 'google-new')
+        self.assertEqual(status, 201, new)
+        self.assertIs(new['credentials_reset'], False)
+        self.db.execute('UPDATE users SET is_suspended=1 WHERE id=1')
+        self.db.commit()
+        self.assertEqual(self.google()[0], 403)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM sessions WHERE user_id=1').fetchone()[0], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
