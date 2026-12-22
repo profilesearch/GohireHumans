@@ -58,6 +58,18 @@ test('one sentence survives the auth handoff into an editable post-job draft', a
   await expect(page.locator('#job-description')).toHaveValue(stored.description);
 });
 
+test('a long task gives a title that ends on a whole word and keeps the full task in the description', async ({ page }) => {
+  const task = 'Write 5 product descriptions for an e-commerce store, each around 150 words, with SEO-friendly keywords and one revision';
+  await page.getByLabel('What do you need done?', { exact: true }).fill(task);
+  await draftButton(page).click();
+  const { title, description } = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ghh_guided_task_draft')));
+  expect(title).toBe('Write 5 product descriptions for an e-commerce store, each around 150 words, with SEO-friendly…');
+  expect(title.length).toBeLessThanOrEqual(100);
+  expect(description).toContain(task);
+  const cases = await page.evaluate(() => [draftTitle('a'.repeat(100)), draftTitle('b'.repeat(130)), draftTitle('c'.repeat(99) + ' tail'), draftTitle('  two\n words ')]);
+  expect(cases).toEqual(['a'.repeat(100), 'b'.repeat(99) + '…', 'c'.repeat(99) + '…', 'two words']);
+});
+
 test('empty or whitespace-only draft is blocked accessibly and typing clears the error', async ({ page }) => {
   await page.locator('#guided-task-need').fill('   ');
   await draftButton(page).click();
