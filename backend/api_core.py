@@ -7134,9 +7134,10 @@ def _payout_current_snapshot_matches(db, attempt, required_hold_status):
         hold["status"] == required_hold_status
         and snapshots["hold_sha"] == attempt["expected_hold_snapshot_sha256"]
         and snapshots["lifecycle_sha"] == attempt["expected_lifecycle_snapshot_sha256"]
-        # A committed dispute payout is bound to the recorded transfer, not
+        # A confirmed dispute payout is bound to the recorded transfer, not
         # the worker's current Connect profile.
-        and ((required_hold_status == 'released' and attempt['expected_order_status'] == 'disputed')
+        and ((attempt['expected_order_status'] == 'disputed'
+              and attempt['status'] in ('processor_succeeded', 'committed'))
              or observed["destination_account_id"] == attempt["destination_account_id"])
     )
     return matches, observed, hold
@@ -10968,7 +10969,8 @@ def _admin_release_target(db, order_id):
         LEFT JOIN services s ON s.id=o.service_id
         LEFT JOIN jobs j ON j.id=o.job_id
         WHERE o.id=? AND o.status='disputed' AND datetime(o.submitted_at)<=datetime('now')
-          AND (h.status='released' OR
+          AND (EXISTS (SELECT 1 FROM payout_release_attempts WHERE hold_id=h.id AND expected_order_status='disputed'
+                       AND status IN ('processor_succeeded','committed')) OR
                (o.type='service_order' AND s.pricing_type='fixed' AND o.job_id IS NULL) OR
                (o.type='job_hire' AND j.budget_type='fixed' AND o.service_id IS NULL))
           AND NOT EXISTS (SELECT 1 FROM hourly_contracts WHERE order_id=o.id)
@@ -11042,7 +11044,15 @@ def _admin_release_to_worker(db, order_id, admin_id):
     target = _admin_release_target(db, order_id)
     hold = db.execute('SELECT * FROM escrow_holds WHERE id=?', [target['hold_id']]).fetchone()
     if hold and hold['status'] == 'held':
-        _start_admin_release(db, target, hold)
+        # The processor already confirmed this transfer: only local work is left,
+        # so later switch, listing, account or chargeback changes cannot strand it.
+        paid = db.execute("""SELECT * FROM payout_release_attempts WHERE hold_id=? AND status='processor_succeeded'
+                             AND expected_order_status='disputed' AND lifecycle_status='pending'
+                             AND manual_review_required=0""", [hold['id']]).fetchone()
+        if paid:
+            _commit_payout_release_attempt(db, paid)
+        else:
+            _start_admin_release(db, target, hold)
     db.execute('BEGIN IMMEDIATE')
     try:
         settled = _admin_release_replay(db, order_id)
@@ -16893,7 +16903,8 @@ def _handle_routes(db):
                     return error_response('Invalid order_id', 409)
                 release = False
             elif not db.execute("""SELECT 1 FROM payout_release_attempts WHERE order_id=?
-                                   AND expected_order_status='disputed' AND status='committed'""",
+                                   AND expected_order_status='disputed'
+                                   AND status IN ('processor_succeeded','committed')""",
                                 [int(raw_id)]).fetchone():
                 release = ADMIN_RELEASE_TO_WORKER_ENABLED and not db.execute("""
                     SELECT 1 FROM orders o

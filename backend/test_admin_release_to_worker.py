@@ -269,26 +269,56 @@ class AdminReleaseTests(unittest.TestCase):
         self.transfer.side_effect = edit
         self.assert_released_once(2500)
 
-    def interrupt_completion(self):
+    def interrupt_completion(self, step='_complete_approved_order', left=('committed', 'pending')):
         self.service()
-        with mock.patch.object(self.api, '_complete_approved_order', side_effect=ValueError('interrupted')):
+        with mock.patch.object(self.api, step, side_effect=ValueError('interrupted')):
             self.assertEqual(self.resolve()[0], 409)
-        self.assertEqual(self.row('SELECT status,lifecycle_status FROM payout_release_attempts'), ('committed', 'pending'))
+        self.assertEqual(self.row('SELECT status,lifecycle_status FROM payout_release_attempts'), left)
         self.assertEqual(self.row('SELECT status FROM disputes'), ('open',))
 
-    def test_resume_after_payout_commit_before_local_completion(self):
-        self.interrupt_completion()
+    def finish_offline_with_switch_off(self):
+        """The worker is already paid: nothing that changed since may stop the local finish."""
         with self.api.get_db() as db:
             db.execute("UPDATE services SET pricing_type='hourly'")
             db.execute("UPDATE worker_profiles SET payout_account_id=NULL")
         self.api.ADMIN_RELEASE_TO_WORKER_ENABLED = False
         self.api.init_db()
         with mock.patch.object(self.api, 'stripe') as offline:
+            self.assertEqual(self.resolve('refund_to_employer')[0], 409)
             self.assertEqual(self.resolve(admin_password='wrong')[0], 403)
             self.assert_released_once(1000)
             self.assertEqual(offline.mock_calls, [])
         self.api.init_db()
         self.assertEqual(self.row('SELECT status FROM disputes'), ('resolved_release',))
+
+    def test_resume_after_payout_commit_before_local_completion(self):
+        self.interrupt_completion()
+        self.finish_offline_with_switch_off()
+
+    def test_resume_after_processor_success_before_payout_commit(self):
+        self.interrupt_completion('_commit_payout_release_attempt', ('processor_succeeded', 'pending'))
+        self.assertEqual(self.row('SELECT status,release_attempt_id FROM escrow_holds'), ('held', None))
+        self.finish_offline_with_switch_off()
+
+    def test_resume_after_processor_success_when_buyer_charged_back_since(self):
+        self.interrupt_completion('_commit_payout_release_attempt', ('processor_succeeded', 'pending'))
+        self.intent.side_effect = lambda intent_id, **kw: {
+            'id': intent_id, 'status': 'succeeded',
+            'latest_charge': {'disputed': True, 'refunded': False, 'amount_refunded': 0},
+        }
+        self.assert_released_once(1000)
+
+    def test_processor_success_frozen_for_review_stays_frozen(self):
+        self.interrupt_completion('_commit_payout_release_attempt', ('processor_succeeded', 'pending'))
+        with self.api.get_db() as db:
+            db.execute('UPDATE payout_release_attempts SET manual_review_required=1')
+        for enabled in (True, False):
+            self.api.ADMIN_RELEASE_TO_WORKER_ENABLED = enabled
+            self.assertEqual(self.resolve()[0], 409)
+            self.assertEqual(self.resolve('refund_to_employer')[0], 409)
+        self.transfer.assert_called_once()
+        self.refund.assert_not_called()
+        self.assertEqual(self.row('SELECT status FROM escrow_holds'), ('held',))
 
     def test_committed_retry_requires_same_dispute(self):
         self.interrupt_completion()
