@@ -36,6 +36,11 @@ class AdminReleaseTests(unittest.TestCase):
             db.execute("UPDATE services SET pricing_type='fixed',price=10 WHERE id=1")
         self.transfer = mock.Mock(side_effect=lambda **kw: fixtures.exact_transfer('tr_release', kw))
         self.api.stripe.Transfer = SimpleNamespace(create=self.transfer)
+        self.intent = mock.Mock(side_effect=lambda intent_id, **kw: {
+            'id': intent_id, 'status': 'succeeded',
+            'latest_charge': {'disputed': False, 'refunded': False, 'amount_refunded': 0},
+        })
+        self.api.stripe.PaymentIntent.retrieve = self.intent
         self.retrieve = mock.Mock()
         self.refund = mock.Mock(side_effect=self._create_refund)
         self.refund_list = mock.Mock(return_value={'data': [], 'has_more': False})
@@ -66,9 +71,14 @@ class AdminReleaseTests(unittest.TestCase):
         self.order_id = self.row('SELECT id FROM orders')[0]
         self.submit()
 
-    def age(self, days):
-        with self.api.get_db() as db:
-            db.execute("UPDATE orders SET submitted_at=strftime('%Y-%m-%dT%H:%M:%SZ','now',?)", [f'-{days} days'])
+    def failed_approval_then_dispute(self):
+        self.service(disputed=False)
+        with mock.patch.object(self.api.stripe.Account, 'retrieve', return_value={'payouts_enabled': False}):
+            self.assertEqual(self.request('POST', '/orders/10/approve')[0], 502)
+        self.dispute()
+        self.assertEqual(self.row('SELECT expected_order_status,status,lifecycle_status,manual_review_required,'
+                                  'processor_transfer_id FROM payout_release_attempts'),
+                         ('submitted', 'failed', 'completed', 0, None))
 
     def row(self, query):
         with self.api.get_db() as db:
@@ -152,21 +162,43 @@ class AdminReleaseTests(unittest.TestCase):
         self.assert_released_once(2500)
         self.assertEqual(self.row('SELECT status FROM jobs WHERE id=1'), ('completed',))
 
-    def test_silent_job_uses_elapsed_time_since_submission(self):
+    def test_job_requires_open_dispute_regardless_of_submission_date(self):
         self.job()
-        self.age(13)
+        with self.api.get_db() as db:
+            db.execute("UPDATE orders SET submitted_at=datetime('now','-1 year')")
         self.assertEqual(self.resolve()[0], 409)
         self.transfer.assert_not_called()
-        self.age(14)
-        self.assert_released_once(2500)
-        self.assertEqual(self.row('SELECT COUNT(*) FROM disputes'), (0,))
-        self.assertEqual(self.row('SELECT status FROM jobs WHERE id=1'), ('completed',))
+        self.refund_list.assert_not_called()
 
-    def test_silent_service_ineligible(self):
-        self.service(disputed=False)
-        self.age(15)
-        self.assertEqual(self.resolve()[0], 409)
-        self.transfer.assert_not_called()
+    def test_clean_failed_approval_allows_new_disputed_attempt(self):
+        self.failed_approval_then_dispute()
+        self.assertEqual(self.resolve()[0], 200)
+        self.transfer.assert_called_once()
+        self.assertEqual(self.row('SELECT attempt_number,status,expected_order_status FROM payout_release_attempts '
+                                  'WHERE attempt_number=2'), (2, 'committed', 'disputed'))
+        self.assertEqual(self.row('SELECT lifecycle_status,manual_review_required FROM payout_release_attempts '
+                                  'WHERE attempt_number=1'), ('completed', 0))
+
+    def test_refund_and_release_exclude_unclean_buyer_attempts(self):
+        self.failed_approval_then_dispute()
+        # Model an existing dispute with a payout originally prepared before it.
+        for state in [('prepared', 'pending', 0, None), ('unknown', 'manual_review', 1, None),
+                      ('processor_succeeded', 'pending', 0, 'tr_one'), ('committed', 'completed', 0, 'tr_one'),
+                      ('failed', 'completed', 1, None), ('failed', 'pending', 0, None),
+                      ('failed', 'completed', 0, 'tr_one')]:
+            with self.api.get_db() as db:
+                db.execute('UPDATE payout_release_attempts SET status=?,lifecycle_status=?,manual_review_required=?, '
+                           'processor_transfer_id=?', state)
+            with mock.patch.object(self.api, 'ADMIN_RELEASE_TO_WORKER_ENABLED', False):
+                self.assertEqual(self.resolve('refund_to_employer')[0], 409, state)
+            self.assertEqual(self.resolve()[0], 409, state)
+            self.refund.assert_not_called()
+            self.transfer.assert_not_called()
+
+    def test_clean_failed_approval_allows_refund(self):
+        self.failed_approval_then_dispute()
+        self.assertEqual(self.resolve('refund_to_employer')[0], 200)
+        self.refund.assert_called_once()
 
     def test_refunded_service(self):
         self.service()
@@ -186,6 +218,21 @@ class AdminReleaseTests(unittest.TestCase):
         self.refund.side_effect = stripe_sdk.APIConnectionError('offline')
         self.assertEqual(self.resolve('refund_to_employer')[0], 202)
         self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_chargeback_partial_refund_or_unverified_intent_blocks_transfer(self):
+        self.service()
+        good = self.intent.side_effect('pi_10')
+        self.intent.side_effect = None
+        for overrides in ({'disputed': True}, {'amount_refunded': 1}, {'refunded': True}, {'disputed': None}):
+            self.intent.return_value = dict(good, latest_charge=dict(good['latest_charge'], **overrides))
+            self.assertEqual(self.resolve()[0], 409, overrides)
+        for overrides in ({'status': 'processing'}, {'latest_charge': 'ch_unexpanded'}, {'id': 'pi_wrong'}):
+            self.intent.return_value = dict(good, **overrides)
+            self.assertEqual(self.resolve()[0], 409, overrides)
+        self.intent.side_effect = stripe_sdk.APIConnectionError('offline')
+        self.assertEqual(self.resolve()[0], 409)
+        self.intent.assert_called_with('pi_10', expand=['latest_charge'])
         self.transfer.assert_not_called()
 
     def test_processor_only_refund_or_unavailable_lookup(self):
@@ -210,13 +257,45 @@ class AdminReleaseTests(unittest.TestCase):
         self.transfer.assert_not_called()
         self.assertEqual(self.row('SELECT COUNT(*) FROM payout_release_attempts'), (0,))
 
-    def test_resume_after_payout_commit_before_local_completion(self):
+    def test_job_edits_during_transfer_do_not_strand_completion(self):
+        self.job()
+        self.dispute()
+        def edit(**kw):
+            with self.api.get_db() as db:
+                db.execute("UPDATE orders SET updated_at='2030-01-01'")
+                db.execute("UPDATE jobs SET budget_type='hourly' WHERE id=1")
+            return fixtures.exact_transfer('tr_edit', kw)
+        self.transfer.side_effect = edit
+        self.assert_released_once(2500)
+
+    def interrupt_completion(self):
         self.service()
         with mock.patch.object(self.api, '_complete_approved_order', side_effect=ValueError('interrupted')):
             self.assertEqual(self.resolve()[0], 409)
         self.assertEqual(self.row('SELECT status,lifecycle_status FROM payout_release_attempts'), ('committed', 'pending'))
         self.assertEqual(self.row('SELECT status FROM disputes'), ('open',))
-        self.assert_released_once(1000)
+
+    def test_resume_after_payout_commit_before_local_completion(self):
+        self.interrupt_completion()
+        with self.api.get_db() as db:
+            db.execute("UPDATE services SET pricing_type='hourly'")
+            db.execute("UPDATE worker_profiles SET payout_account_id=NULL")
+        self.api.ADMIN_RELEASE_TO_WORKER_ENABLED = False
+        self.api.init_db()
+        with mock.patch.object(self.api, 'stripe') as offline:
+            self.assertEqual(self.resolve(admin_password='wrong')[0], 403)
+            self.assert_released_once(1000)
+            self.assertEqual(offline.mock_calls, [])
+        self.api.init_db()
+        self.assertEqual(self.row('SELECT status FROM disputes'), ('resolved_release',))
+
+    def test_committed_retry_requires_same_dispute(self):
+        self.interrupt_completion()
+        with self.api.get_db() as db:
+            db.execute('UPDATE disputes SET id=id+1')
+        self.assertEqual(self.resolve()[0], 409)
+        self.assertEqual(self.row('SELECT status FROM disputes'), ('open',))
+        self.transfer.assert_called_once()
 
     def test_provenance_required(self):
         self.service()
@@ -225,22 +304,27 @@ class AdminReleaseTests(unittest.TestCase):
         self.assertEqual(self.resolve()[0], 409)
         self.transfer.assert_not_called()
 
+    def test_fresh_off_database_is_refund_only(self):
+        with sqlite3.connect(':memory:') as db:
+            db.row_factory = sqlite3.Row
+            with mock.patch.object(self.api, 'ADMIN_RELEASE_TO_WORKER_ENABLED', False):
+                self.api._init_db_connection(db)
+            self.assertTrue(self.api._required_table_schema_is_valid(db, 'disputes', self.api._REFUND_ONLY_DISPUTES_SQL))
+            self.api.validate_required_refund_schema(db)
+
     def test_old_disputes_migrate_without_losing_refund_bindings(self):
-        with self.api.get_db() as db:
-            db.execute('DROP TABLE disputes')
-            db.execute(self.api._REFUND_ONLY_DISPUTES_SQL)
-            for sql in self.api._REFUND_TRIGGER_SQL.values():
-                db.execute(sql)
         self.service()
         self.assertEqual(self.resolve('refund_to_employer')[0], 200)
         original = self.row('SELECT * FROM disputes')
-        with mock.patch.object(self.api, 'ADMIN_RELEASE_TO_WORKER_ENABLED', False):
-            self.api.init_db()
-            with self.api.get_db() as db:
-                self.assertTrue(self.api._required_table_schema_is_valid(db, 'disputes', self.api._REFUND_ONLY_DISPUTES_SQL))
-        self.api.init_db()
-        self.api.init_db()
-        self.assertEqual(self.row('SELECT * FROM disputes'), original)
+        for enabled in (False, True, False):
+            with mock.patch.object(self.api, 'ADMIN_RELEASE_TO_WORKER_ENABLED', enabled):
+                with self.api.get_db() as db:
+                    self.api.validate_required_refund_schema(db)
+                self.api.init_db()
+                expected = self.api._REQUIRED_REFUND_TABLE_SQL['disputes'] if enabled else self.api._REFUND_ONLY_DISPUTES_SQL
+                with self.api.get_db() as db:
+                    self.assertTrue(self.api._required_table_schema_is_valid(db, 'disputes', expected))
+                self.assertEqual(self.row('SELECT * FROM disputes'), original)
         self.assertEqual(self.resolve('refund_to_employer')[0], 200)
         self.refund.assert_called_once()
         with self.api.get_db() as db:
