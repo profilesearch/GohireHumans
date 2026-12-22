@@ -192,13 +192,15 @@ class AdminReleaseTests(unittest.TestCase):
             with mock.patch.object(self.api, 'ADMIN_RELEASE_TO_WORKER_ENABLED', False):
                 self.assertEqual(self.resolve('refund_to_employer')[0], 409, state)
             self.assertEqual(self.resolve()[0], 409, state)
+            # A refusal must not flag it: that would lock the reconciliation command out.
+            self.assertEqual(self.row('SELECT manual_review_required FROM payout_release_attempts'), (state[2],), state)
             self.refund.assert_not_called()
             self.transfer.assert_not_called()
 
     def test_failed_approval_allows_refund_even_when_flagged(self):
         self.failed_approval_then_dispute()
         with self.api.get_db() as db:
-            db.execute('UPDATE payout_release_attempts SET manual_review_required=1')
+            db.execute("UPDATE payout_release_attempts SET lifecycle_status='manual_review',manual_review_required=1")
         self.assertEqual(self.resolve()[0], 409)
         self.transfer.assert_not_called()
         self.assertEqual(self.resolve('refund_to_employer')[0], 200)
