@@ -11,6 +11,7 @@ import test_payout_attempt_ledger as payouts
 import test_refund_dispute_ledger as refunds
 import test_transaction_lifecycle_regressions as fixtures
 from test_deep_audit_regressions import load_api_core
+from tools import reconcile_payout_attempts as reconcile_tool
 
 
 class AdminReleaseTests(unittest.TestCase):
@@ -348,6 +349,63 @@ class AdminReleaseTests(unittest.TestCase):
         self.assertEqual(self.row('SELECT COUNT(*) FROM payout_release_conflict_evidence'), (1,))
         self.assertEqual(self.resolve('refund_to_employer')[0], 409)
         self.refund.assert_not_called()
+
+    def reconcile_frozen_release(self, found):
+        self.service()
+        self.transfer.side_effect = stripe_sdk.APIConnectionError('offline')
+        self.assertEqual(self.resolve()[0], 409)
+        sent = self.transfer.call_args.kwargs
+        self.transfer.reset_mock()
+        self.transfer.side_effect = lambda **kw: fixtures.exact_transfer('tr_release', kw)
+        item = {key: sent[key] for key in ('amount', 'currency', 'destination', 'metadata')}
+        item.update(id='tr_release', livemode=True, reversed=False, amount_reversed=0)
+        self.api.stripe.Transfer.list = mock.Mock(return_value={'data': [item] if found else [], 'has_more': False})
+        self.api.stripe.PaymentIntent.retrieve = mock.Mock(side_effect=lambda intent_id, **kw: {
+            'id': intent_id, 'status': 'succeeded', 'livemode': True,
+            'latest_charge': {'disputed': False, 'refunded': False, 'amount_refunded': 0},
+        })
+        with self.api.get_db() as db:
+            db.execute("UPDATE payout_release_attempts SET created_at=datetime('now','-3 days'),"
+                       "updated_at=datetime('now','-3 days')")
+        with self.api.get_db() as db:
+            attempt = db.execute('SELECT * FROM payout_release_attempts').fetchone()
+            return reconcile_tool.reconcile(db, self.api, attempt, True, True)
+
+    def test_frozen_release_found_at_processor_settles_without_second_transfer(self):
+        self.assertEqual(self.reconcile_frozen_release(found=True)['action'], 'settle')
+        status, body = self.resolve()
+        self.assertEqual(status, 200, body)
+        self.transfer.assert_not_called()
+        self.assertEqual(self.row('SELECT status FROM orders'), ('completed',))
+        self.assertEqual(self.row('SELECT COUNT(*) FROM payout_transfers'), (1,))
+
+    def test_frozen_release_absent_at_processor_allows_one_retry(self):
+        self.assertEqual(self.reconcile_frozen_release(found=False)['action'], 'allow_retry')
+        for _ in range(2):
+            status, body = self.resolve()
+            self.assertEqual(status, 200, body)
+        self.transfer.assert_called_once()
+        self.assertEqual(self.row('SELECT COUNT(*) FROM payout_transfers'), (1,))
+
+    def test_paid_first_milestone_does_not_block_refund_of_disputed_second(self):
+        os.environ['GHH_ADMIN_RELEASE_TO_WORKER_ENABLED'] = '0'
+        status, body = self.request('POST', '/jobs/1/hire', payload={
+            'application_id': 14,
+            'milestones': [{'description': 'First', 'amount': 10}, {'description': 'Second', 'amount': 15}],
+        })
+        self.assertEqual(status, 201, body)
+        self.order_id = self.row('SELECT id FROM orders')[0]
+        self.submit()
+        status, body = self.request('POST', f'/orders/{self.order_id}/approve')
+        self.assertEqual(status, 200, body)
+        self.transfer.assert_called_once()
+        self.assertEqual(self.row("SELECT COUNT(*) FROM escrow_holds WHERE status='held'"), (1,))
+        self.submit()
+        self.dispute()
+        status, body = self.resolve('refund_to_employer')
+        self.assertEqual(status, 200, body)
+        self.refund.assert_called_once()
+        self.transfer.assert_called_once()
 
     def test_refund_cannot_race_transfer_no_writer_during_processor_io(self):
         self.service()

@@ -7428,7 +7428,8 @@ def _validate_payout_reconciliation(db, attempt):
     _assert_escrow_funding_conflict_free(db, hold["order_id"], hold["milestone_id"])
     funding = _validate_live_hold_funding_provenance(db, hold)
     worker, destination = attempt["worker_id"], attempt["destination_account_id"]
-    snapshots = _authoritative_payout_snapshots(db, hold, worker, destination)
+    snapshots = _authoritative_payout_snapshots(db, hold, worker, destination,
+        bind_dispute='dispute_id' in json.loads(attempt['expected_lifecycle_snapshot_json']))
     _, fingerprint = _payout_release_request_fingerprint(hold, funding, worker, destination, snapshots)
     operation = f"escrow-release:hold:{hold['id']}"
     if (fingerprint != attempt["request_fingerprint"] or attempt["operation_key"] != operation
@@ -11084,11 +11085,12 @@ def issue_dispute_refund(db, order_id, admin_id):
     holds=db.execute("SELECT * FROM escrow_holds WHERE order_id=? AND status IN ('held','refunded') ORDER BY id",[order_id]).fetchall()
     if db.execute("SELECT 1 FROM hourly_contracts WHERE order_id=?",[order_id]).fetchone() or len(holds)!=1:db.rollback();raise ValueError("Exactly one fixed authoritative payment is required")
     # Include buyer approvals, even when admin release is disabled. Only a
-    # definitive failure without a transfer leaves the order refundable.
-    if db.execute("""SELECT 1 FROM payout_release_attempts WHERE order_id=?
+    # definitive failure without a transfer leaves this payment refundable;
+    # an earlier milestone that was paid normally has its own hold.
+    if db.execute("""SELECT 1 FROM payout_release_attempts WHERE hold_id=?
                      AND NOT (status='failed' AND lifecycle_status='completed'
                               AND manual_review_required=0 AND processor_transfer_id IS NULL)""",
-                  [order_id]).fetchone():
+                  [holds[0]['id']]).fetchone():
         db.rollback()
         raise ValueError('Worker payout is pending or requires reconciliation.')
     hold=holds[0];active=db.execute("SELECT * FROM refund_attempts WHERE hold_id=? ORDER BY attempt_number DESC LIMIT 1",[hold["id"]]).fetchone()
