@@ -284,7 +284,7 @@ class PaymentSetupAttemptLedgerTests(unittest.TestCase):
         self.assertEqual((first_status, replay_status), (200, 200), (first, replay))
         self.assertEqual(first["client_secret"], "seti_sdk_secret_created")
         self.assertEqual(replay["client_secret"], "seti_sdk_secret_retrieved")
-        self.assertEqual(stripe_sdk.VERSION, "13.2.0")
+        self.assertEqual(stripe_sdk.VERSION, "13.2.1")
         self.assertEqual([call[0] for call in transport.calls], ["post", "get"])
         create_call, retrieve_call = transport.calls
         self.assertEqual(create_call[1], "https://api.stripe.com/v1/setup_intents")
