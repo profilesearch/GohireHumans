@@ -652,7 +652,7 @@ class FundingAttemptLedgerTests(unittest.TestCase):
         self.assertEqual(attempt["error_code"], "StripeError")
 
     def test_pinned_stripe_sdk_exception_namespace_is_used(self):
-        self.assertEqual(stripe_sdk.VERSION, "13.2.0")
+        self.assertEqual(stripe_sdk.VERSION, "13.2.1")
         self.assertTrue(hasattr(stripe_sdk, "StripeError"))
         self.assertFalse(hasattr(stripe_sdk, "error"))
         self.assertIs(self.api.STRIPE_ERROR, stripe_sdk.StripeError)
