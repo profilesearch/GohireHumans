@@ -6944,7 +6944,9 @@ def _prepare_payout_release_attempt(db, hold_id, amount_cents, worker_id, admin_
         if admin_target is not None:
             if hold_id != admin_target['hold_id'] or _admin_release_target(db, hold['order_id']) != admin_target:
                 raise FundingReconciliationRequired('Admin release eligibility changed.')
-        elif ADMIN_RELEASE_TO_WORKER_ENABLED and snapshots['order']['status'] in ('disputed', 'completed'):
+        elif snapshots['order']['status'] in ('disputed', 'completed'):
+            # Whatever the switch says: a repeated /complete skips the order status
+            # check and could pay an order whose refund is already under way.
             raise FundingReconciliationRequired('Order is no longer eligible for ordinary approval.')
         _, request_fingerprint = _payout_release_request_fingerprint(
             hold, funding_attempt, worker_id, destination, snapshots
@@ -6962,6 +6964,10 @@ def _prepare_payout_release_attempt(db, hold_id, amount_cents, worker_id, admin_
             if retry_failed and (existing['lifecycle_status'] != 'completed' or existing['manual_review_required']
                                  or existing['processor_transfer_id'] is not None):
                 raise FundingReconciliationRequired('Payout failure requires reconciliation.')
+            if (admin_target is not None and existing['request_fingerprint'] != request_fingerprint
+                    and existing['status'] in ('prepared', 'processor_succeeded', 'committed')):
+                # In flight or paid: refuse, but leave it to the reconciliation command.
+                raise FundingReconciliationRequired('Payout requires reconciliation before another release.')
             if not retry_failed and existing["request_fingerprint"] != request_fingerprint:
                 observed = {
                     "request_fingerprint": request_fingerprint,
@@ -11050,7 +11056,13 @@ def _admin_release_to_worker(db, order_id, admin_id):
                              AND expected_order_status='disputed' AND lifecycle_status='pending'
                              AND manual_review_required=0""", [hold['id']]).fetchone()
         if paid:
-            _commit_payout_release_attempt(db, paid)
+            try:
+                _commit_payout_release_attempt(db, paid)
+            except FundingReconciliationRequired:
+                # Another admin may have settled it first; the locked recheck below decides.
+                settled = db.execute('SELECT status FROM escrow_holds WHERE id=?', [hold['id']]).fetchone()
+                if settled['status'] != 'released':
+                    raise
         else:
             _start_admin_release(db, target, hold)
     db.execute('BEGIN IMMEDIATE')
@@ -11095,11 +11107,10 @@ def issue_dispute_refund(db, order_id, admin_id):
     holds=db.execute("SELECT * FROM escrow_holds WHERE order_id=? AND status IN ('held','refunded') ORDER BY id",[order_id]).fetchall()
     if db.execute("SELECT 1 FROM hourly_contracts WHERE order_id=?",[order_id]).fetchone() or len(holds)!=1:db.rollback();raise ValueError("Exactly one fixed authoritative payment is required")
     # Include buyer approvals, even when admin release is disabled. Only a
-    # definitive failure without a transfer leaves this payment refundable;
+    # failure without a transfer leaves this payment refundable;
     # an earlier milestone that was paid normally has its own hold.
     if db.execute("""SELECT 1 FROM payout_release_attempts WHERE hold_id=?
-                     AND NOT (status='failed' AND lifecycle_status='completed'
-                              AND manual_review_required=0 AND processor_transfer_id IS NULL)""",
+                     AND NOT (status='failed' AND processor_transfer_id IS NULL)""",
                   [holds[0]['id']]).fetchone():
         db.rollback()
         raise ValueError('Worker payout is pending or requires reconciliation.')

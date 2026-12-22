@@ -185,7 +185,6 @@ class AdminReleaseTests(unittest.TestCase):
         # Model an existing dispute with a payout originally prepared before it.
         for state in [('prepared', 'pending', 0, None), ('unknown', 'manual_review', 1, None),
                       ('processor_succeeded', 'pending', 0, 'tr_one'), ('committed', 'completed', 0, 'tr_one'),
-                      ('failed', 'completed', 1, None), ('failed', 'pending', 0, None),
                       ('failed', 'completed', 0, 'tr_one')]:
             with self.api.get_db() as db:
                 db.execute('UPDATE payout_release_attempts SET status=?,lifecycle_status=?,manual_review_required=?, '
@@ -196,8 +195,12 @@ class AdminReleaseTests(unittest.TestCase):
             self.refund.assert_not_called()
             self.transfer.assert_not_called()
 
-    def test_clean_failed_approval_allows_refund(self):
+    def test_failed_approval_allows_refund_even_when_flagged(self):
         self.failed_approval_then_dispute()
+        with self.api.get_db() as db:
+            db.execute('UPDATE payout_release_attempts SET manual_review_required=1')
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
         self.assertEqual(self.resolve('refund_to_employer')[0], 200)
         self.refund.assert_called_once()
 
@@ -320,6 +323,102 @@ class AdminReleaseTests(unittest.TestCase):
         self.refund.assert_not_called()
         self.assertEqual(self.row('SELECT status FROM escrow_holds'), ('held',))
 
+    def test_two_admins_finishing_the_same_confirmed_transfer(self):
+        self.interrupt_completion('_commit_payout_release_attempt', ('processor_succeeded', 'pending'))
+        commit, other = self.api._commit_payout_release_attempt, []
+        def overtaken(db, attempt, **kw):
+            if not other:
+                other.append(None)
+                other[0] = self.resolve()
+            return commit(db, attempt, **kw)
+        with mock.patch.object(self.api, '_commit_payout_release_attempt', side_effect=overtaken):
+            status, body = self.resolve()
+        self.assertEqual((status, body.get('idempotent_replay')), (200, True), body)
+        self.assertEqual(other[0][0], 200, other)
+        self.assertEqual(self.row('SELECT status,lifecycle_status,manual_review_required FROM payout_release_attempts'),
+                         ('committed', 'completed', 0))
+        self.transfer.assert_called_once()
+
+    def complete(self):
+        return self.request('POST', '/orders/10/complete')[0]
+
+    def failed_complete_then_dispute(self):
+        """/complete keeps its saved operation, so a later call skips the order status check."""
+        self.service(disputed=False)
+        with mock.patch.object(self.api.stripe.Account, 'retrieve', return_value={'payouts_enabled': False}):
+            self.assertEqual(self.complete(), 502)
+        self.dispute()
+
+    def test_repeated_complete_never_pays_an_order_being_refunded(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                if not enabled:
+                    self.tearDown()
+                    self.setUp()
+                self.service(disputed=False)
+                with self.api.get_db() as db:
+                    account = db.execute('SELECT payout_account_id FROM worker_profiles WHERE user_id=1').fetchone()[0]
+                    db.execute('UPDATE worker_profiles SET payout_account_id=NULL WHERE user_id=1')
+                self.assertEqual(self.complete(), 502)  # nothing recorded for the payout yet
+                self.dispute()
+                self.api.ADMIN_RELEASE_TO_WORKER_ENABLED = enabled
+                self.refund.side_effect = lambda **kw: dict(self._create_refund(**kw), status='pending')
+                self.assertEqual(self.resolve('refund_to_employer')[0], 202)
+                with self.api.get_db() as db:
+                    db.execute('UPDATE worker_profiles SET payout_account_id=? WHERE user_id=1', [account])
+                self.assertEqual(self.complete(), 502)
+                self.refund.assert_called_once()
+                self.transfer.assert_not_called()
+
+    def test_repeated_complete_cannot_freeze_a_paid_release(self):
+        self.failed_complete_then_dispute()
+        with mock.patch.object(self.api, '_commit_payout_release_attempt', side_effect=ValueError('interrupted')):
+            self.assertEqual(self.resolve()[0], 409)
+        self.api.ADMIN_RELEASE_TO_WORKER_ENABLED = False
+        self.assertEqual(self.complete(), 502)
+        self.assertEqual(self.resolve()[0], 200)
+        self.assertEqual(self.complete(), 502)
+        self.assertEqual(self.resolve()[1].get('idempotent_replay'), True)
+        self.transfer.assert_called_once()
+
+    def test_admin_retry_does_not_freeze_a_payout_still_in_flight(self):
+        self.service()
+        with mock.patch.object(self.api, '_record_payout_processor_success', side_effect=ValueError('database is locked')):
+            self.assertEqual(self.resolve()[0], 409)
+        with self.api.get_db() as db:
+            db.execute("UPDATE worker_profiles SET payout_account_id='acct_live_changed'")
+        self.assertEqual(self.resolve()[0], 409)
+        self.assertEqual(self.row('SELECT status,manual_review_required FROM payout_release_attempts'), ('prepared', 0))
+        self.assertEqual(self.row('SELECT COUNT(*) FROM payout_release_conflict_evidence'), (0,))
+        self.transfer.assert_called_once()
+
+    def test_other_obligations_or_amounts_refuse_release(self):
+        self.service()
+        for change, undo in (
+            ("INSERT INTO milestones(id,order_id,title,amount,sequence,status) VALUES(77,10,'Later',5,2,'pending')",
+             'DELETE FROM milestones WHERE id=77'),
+            ("INSERT INTO escrow_holds(id,order_id,amount,status) VALUES(77,10,5,'released')", 'DELETE FROM escrow_holds WHERE id=77'),
+            ('UPDATE orders SET total_amount=11', 'UPDATE orders SET total_amount=10'),
+            ('UPDATE milestones SET amount=11', 'UPDATE milestones SET amount=10'),
+        ):
+            with self.api.get_db() as db:
+                db.execute(change)
+            self.assertEqual(self.resolve()[0], 409, change)
+            with self.api.get_db() as db:
+                db.execute(undo)
+        self.transfer.assert_not_called()
+
+    def test_buyer_payout_still_freezes_when_the_account_changes_during_the_transfer(self):
+        self.service(disputed=False)
+        def moved(**kw):
+            with self.api.get_db() as db:
+                db.execute("UPDATE worker_profiles SET payout_account_id='acct_live_changed'")
+            return fixtures.exact_transfer('tr_moved', kw)
+        self.transfer.side_effect = moved
+        self.assertEqual(self.request('POST', '/orders/10/approve')[0], 502)
+        self.assertEqual(self.row('SELECT manual_review_required FROM payout_release_attempts'), (1,))
+        self.assertEqual(self.row('SELECT status FROM escrow_holds'), ('held',))
+
     def test_committed_retry_requires_same_dispute(self):
         self.interrupt_completion()
         with self.api.get_db() as db:
@@ -418,7 +517,8 @@ class AdminReleaseTests(unittest.TestCase):
         self.assertEqual(self.row('SELECT COUNT(*) FROM payout_transfers'), (1,))
 
     def test_paid_first_milestone_does_not_block_refund_of_disputed_second(self):
-        os.environ['GHH_ADMIN_RELEASE_TO_WORKER_ENABLED'] = '0'
+        self.api.ADMIN_RELEASE_TO_WORKER_ENABLED = False
+        self.api.init_db()
         status, body = self.request('POST', '/jobs/1/hire', payload={
             'application_id': 14,
             'milestones': [{'description': 'First', 'amount': 10}, {'description': 'Second', 'amount': 15}],
