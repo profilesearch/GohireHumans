@@ -195,6 +195,40 @@ class PayoutReconciliationTests(unittest.TestCase):
                 self.cli(review=True)
                 self.assertEqual(self.state(), before)
 
+    def test_old_transfer_already_recorded_for_another_order_does_not_block(self):
+        self.freeze()
+        old = dict(self.transfer, id="tr_old", metadata={"order_id": "7", "milestone_id": "8"})
+        self.list.return_value = page(self.transfer, old)
+        self.cli(review=True)  # unknown locally: still a conflict
+        with contextlib.closing(sqlite3.connect(self.case.db_path)) as db, db:
+            db.execute("""INSERT INTO payout_transfers (order_id,milestone_id,amount,transfer_type,stripe_transfer_id,
+                          idempotency_key,status) VALUES (7,8,1,'escrow_release','tr_old','old-key','recorded')""")
+        self.cli()
+        self.assertEqual(self.attempt()["processor_transfer_id"], "tr_private")
+
+    def test_processor_may_drop_an_empty_milestone_value(self):
+        expected = {"order_id": "150", "milestone_id": "", "hold_id": "1", "payout_release_attempt_id": "1",
+                    "request_fingerprint": "f"}
+        row = {"amount_cents": 5, "currency": "usd", "destination_account_id": "acct_x"}
+        item = {"id": "tr_1", "livemode": True, "amount": 5, "currency": "usd", "destination": "acct_x",
+                "metadata": {k: v for k, v in expected.items() if v}}
+        self.assertTrue(tool.matches_attempt(None, item, row, expected, True))
+        with self.assertRaises(ValueError):
+            tool.matches_attempt(None, item, row, dict(expected, milestone_id="9"), True)
+
+    def test_report_lists_every_attempt_when_one_needs_review(self):
+        rows = [{"id": 1, "status": "unknown"}, {"id": 2, "status": "prepared"}]
+        db = mock.MagicMock()
+        db.execute.return_value.fetchall.return_value = rows
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, {"api_core": self.api}), contextlib.redirect_stdout(out), \
+                mock.patch.object(tool, "open_readonly_snapshot", return_value=db), \
+                mock.patch.object(tool, "reconcile", side_effect=[ValueError("private"), {"attempt_id": 2}]):
+            code = tool.main(["--database", "x"])
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out.getvalue())["attempts"],
+                         [{"attempt_id": 1, "action": "manual_review_required"}, {"attempt_id": 2}])
+
     def test_wrong_account_or_mode_cannot_prove_absence(self):
         self.freeze()
         self.age()

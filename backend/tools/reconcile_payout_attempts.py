@@ -40,7 +40,7 @@ def list_transfers(transfer_api):
         params["starting_after"] = val(data[-1], "id")
 
 
-def matches_attempt(item, row, expected, live):
+def matches_attempt(db, item, row, expected, live):
     metadata = val(item, "metadata")
     if not isinstance(metadata, Mapping) or val(item, "livemode") is not live:
         raise ValueError("Malformed transfer or wrong Stripe mode")
@@ -53,10 +53,13 @@ def matches_attempt(item, row, expected, live):
     if not related and not (str(metadata.get("order_id")) == expected["order_id"]
                             and str(metadata.get("milestone_id", "")) == expected["milestone_id"]):
         if ("payout_release_attempt_id" not in metadata and destination == row["destination_account_id"]
-                and val(item, "amount") == row["amount_cents"]):
+                and val(item, "amount") == row["amount_cents"]
+                and not db.execute("""SELECT 1 FROM payout_transfers WHERE stripe_transfer_id=? AND order_id<>?""",
+                                   [val(item, "id"), row["order_id"]]).fetchone()):  # settled for another order
             raise ValueError("Unattributed transfer")
         return False
-    if (dict(metadata) != expected or type(val(item, "amount")) is not int
+    # The processor may drop a key whose value is empty.
+    if ({"milestone_id": "", **metadata} != expected or type(val(item, "amount")) is not int
             or val(item, "amount") != row["amount_cents"] or val(item, "currency") != row["currency"]
             or destination != row["destination_account_id"] or val(item, "reversed", False) is not False
             or val(item, "amount_reversed", 0) != 0):
@@ -79,7 +82,7 @@ def reconcile(db, api, row, live, apply):
     scanned = 0
     for item in list_transfers(api.stripe.Transfer):
         scanned += 1
-        if matches_attempt(item, row, expected, live):
+        if matches_attempt(db, item, row, expected, live):
             if transfer_id:
                 raise ValueError("Multiple transfers")
             transfer_id = val(item, "id")
@@ -148,9 +151,14 @@ def main(argv=None):
             reports = []
             for row in rows:
                 attempt_id = row["id"]
-                reports.append(reconcile(db, api, row, live, args.apply))
+                try:
+                    reports.append(reconcile(db, api, row, live, args.apply))
+                except Exception:
+                    if args.attempt_id is not None:
+                        raise
+                    reports.append({"attempt_id": attempt_id, "action": "manual_review_required"})
         print(json.dumps({"mode": mode, "attempts": reports}, sort_keys=True, indent=2))
-        return 0
+        return 2 if any(r.get("action") == "manual_review_required" for r in reports) else 0
     except Exception:
         print(json.dumps({"mode": mode, "attempt_id": attempt_id,
                           "error": "manual_review_required"}), file=sys.stderr)
