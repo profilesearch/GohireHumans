@@ -230,6 +230,7 @@ PRODUCTION_MODE = os.environ.get("ENVIRONMENT", os.environ.get("RAILWAY_ENVIRONM
 # Hourly hiring and NEW hourly posting share one policy gate; settlement is not live.
 HOURLY_JOB_HIRING_ENABLED = False
 JOB_HIRING_ENABLED = os.environ.get("GHH_JOB_HIRING_ENABLED", "").strip().lower() in {"1", "true", "yes"}
+ADMIN_RELEASE_TO_WORKER_ENABLED = os.environ.get("GHH_ADMIN_RELEASE_TO_WORKER_ENABLED") == "1"
 # US stays the only onboarding country unless explicitly enabled by an operator.
 CONNECT_INTERNATIONAL_ENABLED = os.environ.get("CONNECT_INTERNATIONAL_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
 # Self-serve US-platform cross-border Connect payouts: US, UK, EEA, CA, CH.
@@ -833,8 +834,7 @@ _REQUIRED_PAYOUT_TABLE_SQL = {
 }
 
 
-_REQUIRED_REFUND_TABLE_SQL = {
-    "disputes": """CREATE TABLE disputes (
+_REFUND_ONLY_DISPUTES_SQL = """CREATE TABLE disputes (
         id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
         opened_by INTEGER REFERENCES users(id), reason TEXT,
         reason_sha256 TEXT NOT NULL CHECK(length(reason_sha256)=64), reason_length INTEGER NOT NULL,
@@ -843,7 +843,14 @@ _REQUIRED_REFUND_TABLE_SQL = {
         created_at TEXT NOT NULL DEFAULT (datetime('now')), resolved_at TEXT,
         CHECK((source='participant' AND opened_by IS NOT NULL AND reason IS NOT NULL AND reason=trim(reason) AND length(reason) BETWEEN 10 AND 2000 AND reason_length=length(reason)) OR (source='legacy' AND opened_by IS NULL AND reason IS NULL AND reason_length=0)),
         CHECK((status='open' AND resolution IS NULL AND resolved_at IS NULL) OR (status='resolved_refund' AND resolution='refund_to_employer' AND resolved_at IS NOT NULL))
-    )""",
+    )"""
+_REQUIRED_REFUND_TABLE_SQL = {
+    "disputes": _REFUND_ONLY_DISPUTES_SQL.replace(
+        "'open','resolved_refund'", "'open','resolved_refund','resolved_release'"
+    ).replace(
+        "OR (status='resolved_refund'",
+        "OR (status='resolved_release' AND resolution IS 'release_to_worker' AND resolved_at IS NOT NULL) OR (status='resolved_refund'",
+    ),
     "refund_attempts": """CREATE TABLE refund_attempts (
         id INTEGER PRIMARY KEY AUTOINCREMENT, operation_key TEXT NOT NULL,
         attempt_number INTEGER NOT NULL CHECK(attempt_number > 0), request_fingerprint TEXT NOT NULL CHECK(length(request_fingerprint)=64),
@@ -900,6 +907,8 @@ _REFUND_ALLOWED_TRIGGERS = {
 def validate_required_refund_schema(db):
     invalid = []
     for name, sql in _REQUIRED_REFUND_TABLE_SQL.items():
+        if name == 'disputes' and _required_table_schema_is_valid(db, name, _REFUND_ONLY_DISPUTES_SQL):
+            continue
         if not _required_table_schema_is_valid(db, name, sql): invalid.append(name)
     for kind, objects in (("index", _REFUND_INDEX_SQL), ("trigger", _REFUND_TRIGGER_SQL)):
         for name, sql in objects.items():
@@ -1573,6 +1582,32 @@ def _prevalidate_financial_schema_before_mutation(db):
             )
 
 
+def _ensure_disputes_table(db, allow_release):
+    """Change the CHECK inside the caller's BEGIN IMMEDIATE, preserving refund IDs."""
+    expanded = _REQUIRED_REFUND_TABLE_SQL['disputes']
+    desired = expanded if allow_release else _REFUND_ONLY_DISPUTES_SQL
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='disputes'").fetchone():
+        db.execute(desired)
+        return
+    if _required_table_schema_is_valid(db, 'disputes', desired):
+        return
+    validate_required_refund_schema(db)
+    # Once a resolved_release row exists, this commit is the oldest safe rollback.
+    if not allow_release and db.execute("SELECT 1 FROM disputes WHERE status='resolved_release'").fetchone():
+        return
+    db.execute('PRAGMA defer_foreign_keys=ON')
+    db.execute('CREATE TEMP TABLE saved_disputes AS SELECT * FROM disputes')
+    db.execute('DROP TABLE disputes')
+    db.execute(desired)
+    db.execute('INSERT INTO disputes SELECT * FROM saved_disputes')
+    db.execute('DROP TABLE saved_disputes')
+    for trigger in _REFUND_TRIGGER_SQL.values():
+        db.execute(trigger)
+    if db.execute('PRAGMA foreign_key_check(refund_attempts)').fetchone():
+        raise RuntimeError('Refund binding lost during disputes migration')
+    validate_required_refund_schema(db)
+
+
 def _init_db_connection_steps(db):
     _execute_schema_script(db, """
     CREATE TABLE IF NOT EXISTS users (
@@ -1978,7 +2013,10 @@ def _init_db_connection_steps(db):
                 count=1,
             )
         )
-    for table_sql in _REQUIRED_REFUND_TABLE_SQL.values():
+    for name, table_sql in _REQUIRED_REFUND_TABLE_SQL.items():
+        if name == 'disputes':
+            _ensure_disputes_table(db, ADMIN_RELEASE_TO_WORKER_ENABLED)
+            continue
         db.execute(re.sub(r"^\s*CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", table_sql, count=1))
     # Deterministic, privacy-safe lazy import for pre-ledger disputed orders.  An
     # ambiguous multi-hold order is deliberately left without a dispute row so
@@ -6713,7 +6751,7 @@ def _payout_json_snapshot(payload):
     return encoded, hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def _authoritative_payout_snapshots(db, hold, worker_id, destination_account_id):
+def _authoritative_payout_snapshots(db, hold, worker_id, destination_account_id, *, bind_dispute=False):
     order = db.execute("SELECT * FROM orders WHERE id=?", [hold["order_id"]]).fetchone()
     if order is None or order["worker_id"] != worker_id:
         raise FundingReconciliationRequired(
@@ -6761,6 +6799,11 @@ def _authoritative_payout_snapshots(db, hold, worker_id, destination_account_id)
         "milestone_order_id": milestone["order_id"] if milestone else None,
         "destination_account_id": destination_account_id,
     }
+    if bind_dispute:
+        dispute = db.execute("SELECT id FROM disputes WHERE order_id=? AND status='open'", [order['id']]).fetchone()
+        if not dispute:
+            raise FundingReconciliationRequired('Missing open payout dispute.')
+        lifecycle_payload['dispute_id'] = dispute['id']
     hold_json, hold_sha = _payout_json_snapshot(hold_payload)
     lifecycle_json, lifecycle_sha = _payout_json_snapshot(lifecycle_payload)
     return {
@@ -6875,7 +6918,7 @@ def _mark_payout_attempt_manual_review(db, attempt, error_code, observed, **evid
         raise FundingReconciliationRequired("Payout manual-review freeze was not durable.")
 
 
-def _prepare_payout_release_attempt(db, hold_id, amount_cents, worker_id):
+def _prepare_payout_release_attempt(db, hold_id, amount_cents, worker_id, admin_target=None):
     if db.in_transaction:
         db.commit()
     db.execute("BEGIN IMMEDIATE")
@@ -6894,7 +6937,17 @@ def _prepare_payout_release_attempt(db, hold_id, amount_cents, worker_id):
         destination = (profile["payout_account_id"] if profile else "") or ""
         if not destination or destination.startswith("acct_sim_"):
             raise ValueError("A live worker Stripe Connect payout account is required before release.")
-        snapshots = _authoritative_payout_snapshots(db, hold, worker_id, destination)
+        snapshots = _authoritative_payout_snapshots(
+            db, hold, worker_id, destination, bind_dispute=admin_target is not None
+        )
+        # Serialize eligibility with both refund preparation and lifecycle changes.
+        if admin_target is not None:
+            if hold_id != admin_target['hold_id'] or _admin_release_target(db, hold['order_id']) != admin_target:
+                raise FundingReconciliationRequired('Admin release eligibility changed.')
+        elif snapshots['order']['status'] in ('disputed', 'completed'):
+            # Whatever the switch says: a repeated /complete skips the order status
+            # check and could pay an order whose refund is already under way.
+            raise FundingReconciliationRequired('Order is no longer eligible for ordinary approval.')
         _, request_fingerprint = _payout_release_request_fingerprint(
             hold, funding_attempt, worker_id, destination, snapshots
         )
@@ -6905,7 +6958,17 @@ def _prepare_payout_release_attempt(db, hold_id, amount_cents, worker_id):
             [operation_key],
         ).fetchone()
         if existing is not None:
-            if existing["request_fingerprint"] != request_fingerprint:
+            # A failed buyer approval predates the dispute fingerprint. Only a
+            # definitive no-transfer failure can start a new admin attempt.
+            retry_failed = admin_target is not None and existing['status'] == 'failed'
+            if retry_failed and (existing['lifecycle_status'] != 'completed' or existing['manual_review_required']
+                                 or existing['processor_transfer_id'] is not None):
+                raise FundingReconciliationRequired('Payout failure requires reconciliation.')
+            if (admin_target is not None and existing['request_fingerprint'] != request_fingerprint
+                    and existing['status'] in ('prepared', 'processor_succeeded', 'committed')):
+                # In flight or paid: refuse, but leave it to the reconciliation command.
+                raise FundingReconciliationRequired('Payout requires reconciliation before another release.')
+            if not retry_failed and existing["request_fingerprint"] != request_fingerprint:
                 observed = {
                     "request_fingerprint": request_fingerprint,
                     "hold_snapshot_sha256": snapshots["hold_sha"],
@@ -7051,8 +7114,11 @@ def _payout_current_snapshot_matches(db, attempt, required_hold_status):
     if hold is None:
         return False, {"missing_hold_id": attempt["hold_id"]}, None
     try:
+        # Earlier payout snapshots predate the dispute ID binding.
+        bind_dispute = (attempt['expected_order_status'] == 'disputed'
+                        and 'dispute_id' in json.loads(attempt['expected_lifecycle_snapshot_json']))
         snapshots = _authoritative_payout_snapshots(
-            db, hold, attempt["worker_id"], attempt["destination_account_id"]
+            db, hold, attempt["worker_id"], attempt["destination_account_id"], bind_dispute=bind_dispute
         )
     except Exception as exc:
         return False, {"snapshot_error": type(exc).__name__}, hold
@@ -7074,7 +7140,11 @@ def _payout_current_snapshot_matches(db, attempt, required_hold_status):
         hold["status"] == required_hold_status
         and snapshots["hold_sha"] == attempt["expected_hold_snapshot_sha256"]
         and snapshots["lifecycle_sha"] == attempt["expected_lifecycle_snapshot_sha256"]
-        and observed["destination_account_id"] == attempt["destination_account_id"]
+        # A confirmed dispute payout is bound to the recorded transfer, not
+        # the worker's current Connect profile.
+        and ((attempt['expected_order_status'] == 'disputed'
+              and attempt['status'] in ('processor_succeeded', 'committed'))
+             or observed["destination_account_id"] == attempt["destination_account_id"])
     )
     return matches, observed, hold
 
@@ -7365,7 +7435,8 @@ def _validate_payout_reconciliation(db, attempt):
     _assert_escrow_funding_conflict_free(db, hold["order_id"], hold["milestone_id"])
     funding = _validate_live_hold_funding_provenance(db, hold)
     worker, destination = attempt["worker_id"], attempt["destination_account_id"]
-    snapshots = _authoritative_payout_snapshots(db, hold, worker, destination)
+    snapshots = _authoritative_payout_snapshots(db, hold, worker, destination,
+        bind_dispute='dispute_id' in json.loads(attempt['expected_lifecycle_snapshot_json']))
     _, fingerprint = _payout_release_request_fingerprint(hold, funding, worker, destination, snapshots)
     operation = f"escrow-release:hold:{hold['id']}"
     if (fingerprint != attempt["request_fingerprint"] or attempt["operation_key"] != operation
@@ -7399,9 +7470,9 @@ def _apply_payout_reconciliation(db, attempt, transfer_id, observation):
                 db, attempt, code, "No transfer found in complete listing.", joined=True)
 
 
-def _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id):
+def _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id, admin_target=None):
     attempt, mode = _prepare_payout_release_attempt(
-        db, hold["id"], amount_cents, worker_id
+        db, hold["id"], amount_cents, worker_id, admin_target
     )
     if mode == "committed":
         _validate_committed_payout_replay(db, attempt)
@@ -7515,7 +7586,7 @@ def _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id):
     return amount_cents / 100, component_fee_cents(amount_cents, PLATFORM_FEE_BPS) / 100
 
 
-def release_escrow_to_worker(db, order_id, milestone_id, amount, worker_id):
+def release_escrow_to_worker(db, order_id, milestone_id, amount, worker_id, *, admin_target=None):
     """Release exactly one hold without keeping a SQLite writer over processor I/O."""
     if db.in_transaction:
         db.commit()
@@ -7544,13 +7615,13 @@ def release_escrow_to_worker(db, order_id, milestone_id, amount, worker_id):
     if hold["status"] == "released":
         if not live_release:
             raise ValueError("Escrow hold is not eligible for release.")
-        return _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id)
+        return _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id, admin_target)
     if hold["status"] != "held":
         raise ValueError("Escrow hold is not eligible for release.")
     _assert_escrow_funding_conflict_free(db, order_id, milestone_id)
 
     if live_release:
-        return _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id)
+        return _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id, admin_target)
     # Non-live test/development release. Every live release returned through the
     # durable payout-attempt ledger above; no direct processor transfer fallback
     # exists here.
@@ -10849,11 +10920,200 @@ def reconcile_refund_attempt(db, attempt, apply=True, evidence=None, evidence_so
     return {"outcome":outcome}
 
 
+def _complete_approved_order(db, order, worker_payout):
+    """Final approval only: all milestones approved and no unsettled escrow."""
+    order_id = order['id']
+    db.execute(
+        "UPDATE orders SET status='completed', completed_at=datetime('now'), updated_at=datetime('now') WHERE id=?",
+        [order_id]
+    )
+    if order['job_id']:
+        db.execute(
+            "UPDATE jobs SET status='completed', updated_at=datetime('now') WHERE id=?",
+            [order['job_id']]
+        )
+    db.execute(
+        "UPDATE worker_profiles SET total_orders_completed = total_orders_completed + 1 WHERE user_id=?",
+        [order['worker_id']]
+    )
+    db.execute(
+        "UPDATE employer_profiles SET total_orders = total_orders + 1 WHERE user_id=?",
+        [order['employer_id']]
+    )
+    if order['service_id']:
+        db.execute(
+            "UPDATE services SET total_orders = total_orders + 1 WHERE id=?",
+            [order['service_id']]
+        )
+    push_notification(db, order['worker_id'], "order_completed",
+        "Order completed — payment released!",
+        f"Order #{order_id} is complete. ${worker_payout:.2f} earned. Platform margin is paid by the employer.",
+        f"/orders/{order_id}",
+        email=True,
+        email_dedupe=f"order_completed:{order_id}:approve")
+    push_notification(db, order['employer_id'], "order_completed",
+        "Order completed",
+        f"Order #{order_id} has been completed successfully.",
+        f"/orders/{order_id}")
+    push_notification(db, order['employer_id'], "review_request",
+        "How was your experience?",
+        f"Order #{order_id} is complete! Leave a review to help others find great professionals.",
+        f"/orders/{order_id}#review",
+        email=True,
+        email_dedupe=f"review_request:{order_id}")
+
+
+def _admin_release_target(db, order_id):
+    """One delivered, fixed-price obligation; never split or fund another stage."""
+    target = db.execute("""
+        SELECT o.id, o.worker_id, o.total_amount, d.id AS dispute_id, m.id AS milestone_id,
+               h.id AS hold_id, h.stripe_payment_intent_id, h.base_amount_cents
+        FROM orders o
+        JOIN milestones m ON m.order_id=o.id AND m.status='submitted'
+        JOIN escrow_holds h ON h.order_id=o.id AND h.milestone_id=m.id
+        JOIN disputes d ON d.order_id=o.id AND d.status='open'
+        LEFT JOIN services s ON s.id=o.service_id
+        LEFT JOIN jobs j ON j.id=o.job_id
+        WHERE o.id=? AND o.status='disputed' AND datetime(o.submitted_at)<=datetime('now')
+          AND (EXISTS (SELECT 1 FROM payout_release_attempts WHERE hold_id=h.id AND expected_order_status='disputed'
+                       AND status IN ('processor_succeeded','committed')) OR
+               (o.type='service_order' AND s.pricing_type='fixed' AND o.job_id IS NULL) OR
+               (o.type='job_hire' AND j.budget_type='fixed' AND o.service_id IS NULL))
+          AND NOT EXISTS (SELECT 1 FROM hourly_contracts WHERE order_id=o.id)
+          AND NOT EXISTS (SELECT 1 FROM refund_attempts WHERE order_id=o.id)
+          AND NOT EXISTS (SELECT 1 FROM milestones WHERE order_id=o.id AND id<>m.id)
+          AND NOT EXISTS (SELECT 1 FROM escrow_holds WHERE order_id=o.id AND id<>h.id)
+          AND NOT EXISTS (SELECT 1 FROM payout_release_attempts WHERE order_id=o.id
+                          AND (manual_review_required=1 OR hold_id<>h.id))
+          AND m.amount=o.total_amount AND h.amount=m.amount
+          AND ((h.status='held' AND h.release_attempt_id IS NULL AND h.stripe_transfer_id IS NULL)
+               OR (h.status='released' AND EXISTS (
+                   SELECT 1 FROM payout_release_attempts p WHERE p.id=h.release_attempt_id
+                     AND p.order_id=o.id AND p.expected_order_status='disputed'
+                     AND p.milestone_id=m.id AND p.worker_id=o.worker_id AND p.amount_cents=h.base_amount_cents
+                     AND p.hold_id=h.id AND p.status='committed' AND p.lifecycle_status='pending'
+                     AND p.processor_transfer_id=h.stripe_transfer_id)))
+        """, [order_id]).fetchone()
+    if not target or target['base_amount_cents'] != money_to_cents(target['total_amount'], 'order total'):
+        raise ValueError('An open dispute on a single funded, delivered fixed-price order is required.')
+    return target
+
+
+def _admin_release_replay(db, order_id):
+    # The original payout snapshot is pre-approval. Never re-prepare that
+    # request against a completed order or replay an ordinary buyer approval.
+    return db.execute("""
+        SELECT p.amount_cents FROM orders o
+        JOIN escrow_holds h ON h.order_id=o.id AND h.status='released'
+        JOIN payout_release_attempts p ON p.id=h.release_attempt_id AND p.hold_id=h.id
+        JOIN payout_transfers t ON t.release_attempt_id=p.id AND t.stripe_transfer_id=p.processor_transfer_id
+        JOIN milestones m ON m.id=h.milestone_id AND m.status='approved'
+        JOIN disputes d ON d.order_id=o.id AND d.status='resolved_release'
+        WHERE o.id=? AND o.status='completed' AND p.order_id=o.id AND p.expected_order_status='disputed'
+          AND p.status='committed' AND p.lifecycle_status='completed' AND p.manual_review_required=0
+          AND p.processor_transfer_id=h.stripe_transfer_id
+          AND NOT EXISTS (SELECT 1 FROM refund_attempts WHERE order_id=o.id)
+          AND EXISTS (SELECT 1 FROM audit_log WHERE entity_type='order' AND entity_id=o.id
+                      AND action='admin_release_to_worker')
+        """, [order_id]).fetchone()
+
+
+def _start_admin_release(db, target, hold):
+    if not ADMIN_RELEASE_TO_WORKER_ENABLED or not stripe_configured():
+        raise ValueError('Live payout processing is required.')
+    # No writer over processor I/O. Preparation rechecks the local refund
+    # ledger and the immutable target under BEGIN IMMEDIATE.
+    _validate_live_hold_funding_provenance(db, hold)
+    intent_id = target['stripe_payment_intent_id']
+    try:
+        page = stripe.Refund.list(payment_intent=intent_id, limit=1)
+        intent = stripe.PaymentIntent.retrieve(intent_id, expand=['latest_charge'])
+    except Exception:
+        raise ValueError('Could not verify payment and refund status.') from None
+    if _refund_value(page, 'data') != [] or _refund_value(page, 'has_more', False):
+        raise ValueError('Processor refund evidence prevents release.')
+    charge = _refund_value(intent, 'latest_charge')
+    refunded = _refund_value(charge, 'amount_refunded')
+    if (_refund_value(intent, 'id') != intent_id or _refund_value(intent, 'status') != 'succeeded'
+            or _refund_value(charge, 'disputed') is not False or _refund_value(charge, 'refunded') is not False
+            or type(refunded) is not int or refunded != 0):
+        raise ValueError('A successful, undisputed, unrefunded payment is required.')
+    release_escrow_to_worker(
+        db, target['id'], target['milestone_id'], target['total_amount'], target['worker_id'], admin_target=target
+    )
+
+
+def _admin_release_to_worker(db, order_id, admin_id):
+    settled = _admin_release_replay(db, order_id)
+    if settled:
+        return settled['amount_cents'], True
+    target = _admin_release_target(db, order_id)
+    hold = db.execute('SELECT * FROM escrow_holds WHERE id=?', [target['hold_id']]).fetchone()
+    if hold and hold['status'] == 'held':
+        # The processor already confirmed this transfer: only local work is left,
+        # so later switch, listing, account or chargeback changes cannot strand it.
+        paid = db.execute("""SELECT * FROM payout_release_attempts WHERE hold_id=? AND status='processor_succeeded'
+                             AND expected_order_status='disputed' AND lifecycle_status='pending'
+                             AND manual_review_required=0""", [hold['id']]).fetchone()
+        if paid:
+            try:
+                _commit_payout_release_attempt(db, paid)
+            except FundingReconciliationRequired:
+                # Another admin may have settled it first; the locked recheck below decides.
+                settled = db.execute('SELECT status FROM escrow_holds WHERE id=?', [hold['id']]).fetchone()
+                if settled['status'] != 'released':
+                    raise
+        else:
+            _start_admin_release(db, target, hold)
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        settled = _admin_release_replay(db, order_id)
+        if settled:
+            db.commit()
+            return settled['amount_cents'], True
+        if _admin_release_target(db, order_id) != target:
+            raise ValueError('Admin release lifecycle changed.')
+        attempt = db.execute('''SELECT p.* FROM payout_release_attempts p JOIN escrow_holds h
+                                ON p.id=h.release_attempt_id WHERE h.id=? AND p.hold_id=h.id''',
+                             [target['hold_id']]).fetchone()
+        if not attempt:
+            raise ValueError('Missing committed payout binding.')
+        _validate_committed_payout_replay(db, attempt)
+        db.execute("""UPDATE payout_release_attempts SET lifecycle_status='completed',
+                      lifecycle_completed_at=datetime('now'), updated_at=datetime('now') WHERE id=?""", [attempt['id']])
+        db.execute("UPDATE milestones SET status='approved',released_at=datetime('now') WHERE id=?",
+                   [target['milestone_id']])
+        # An off-switch restart may have restored the refund-only CHECK while
+        # this already-paid order was waiting for local completion.
+        _ensure_disputes_table(db, allow_release=True)
+        db.execute("""UPDATE disputes SET status='resolved_release', resolution='release_to_worker',
+                      resolved_at=datetime('now') WHERE id=?""", [target['dispute_id']])
+        order = db.execute('SELECT * FROM orders WHERE id=?', [order_id]).fetchone()
+        _complete_approved_order(db, order, attempt['amount_cents'] / 100)
+        audit(db, admin_id, 'admin_release_to_worker', 'order', order_id, {
+            'dispute_id': target['dispute_id'], 'milestone_id': target['milestone_id'],
+            'payout_release_attempt_id': attempt['id'], 'amount_cents': attempt['amount_cents'],
+        })
+        db.commit()
+        return attempt['amount_cents'], False
+    except Exception:
+        db.rollback()
+        raise
+
+
 def issue_dispute_refund(db, order_id, admin_id):
     db.execute("BEGIN IMMEDIATE");dispute=db.execute("SELECT * FROM disputes WHERE order_id=?",[order_id]).fetchone();order=db.execute("SELECT * FROM orders WHERE id=?",[order_id]).fetchone()
     if not dispute or not order:db.rollback();raise ValueError("Order must have an open durable dispute")
     holds=db.execute("SELECT * FROM escrow_holds WHERE order_id=? AND status IN ('held','refunded') ORDER BY id",[order_id]).fetchall()
     if db.execute("SELECT 1 FROM hourly_contracts WHERE order_id=?",[order_id]).fetchone() or len(holds)!=1:db.rollback();raise ValueError("Exactly one fixed authoritative payment is required")
+    # Include buyer approvals, even when admin release is disabled. Only a
+    # failure without a transfer leaves this payment refundable;
+    # an earlier milestone that was paid normally has its own hold.
+    if db.execute("""SELECT 1 FROM payout_release_attempts WHERE hold_id=?
+                     AND NOT (status='failed' AND processor_transfer_id IS NULL)""",
+                  [holds[0]['id']]).fetchone():
+        db.rollback()
+        raise ValueError('Worker payout is pending or requires reconciliation.')
     hold=holds[0];active=db.execute("SELECT * FROM refund_attempts WHERE hold_id=? ORDER BY attempt_number DESC LIMIT 1",[hold["id"]]).fetchone()
     if active and (active["status"]!="failed" or active["lifecycle_status"]!="completed"):
         db.commit()
@@ -14006,50 +14266,7 @@ def _handle_routes(db):
                 f"Order #{order_id} still has unresolved milestone or escrow state after approval.",
                 f"/orders/{order_id}")
         else:
-            # Positive completion invariant: every milestone is approved and no
-            # held or partially settled escrow remains.
-            db.execute(
-                "UPDATE orders SET status='completed', completed_at=datetime('now'), updated_at=datetime('now') WHERE id=?",
-                [order_id]
-            )
-            if order['job_id']:
-                db.execute(
-                    "UPDATE jobs SET status='completed', updated_at=datetime('now') WHERE id=?",
-                    [order['job_id']]
-                )
-            # Update worker stats
-            db.execute(
-                "UPDATE worker_profiles SET total_orders_completed = total_orders_completed + 1 WHERE user_id=?",
-                [order['worker_id']]
-            )
-            db.execute(
-                "UPDATE employer_profiles SET total_orders = total_orders + 1 WHERE user_id=?",
-                [order['employer_id']]
-            )
-            # Update service stats if applicable (reviews are counted when a
-            # review is created, not when an order completes)
-            if order['service_id']:
-                db.execute(
-                    "UPDATE services SET total_orders = total_orders + 1 WHERE id=?",
-                    [order['service_id']]
-                )
-            push_notification(db, order['worker_id'], "order_completed",
-                "Order completed — payment released!",
-                f"Order #{order_id} is complete. ${worker_payout:.2f} earned. Platform margin is paid by the employer.",
-                f"/orders/{order_id}",
-                email=True,
-                email_dedupe=f"order_completed:{order_id}:approve")
-            push_notification(db, order['employer_id'], "order_completed",
-                "Order completed",
-                f"Order #{order_id} has been completed successfully.",
-                f"/orders/{order_id}")
-            # Review request email is a durable outbox row committed with completion.
-            push_notification(db, order['employer_id'], "review_request",
-                "How was your experience?",
-                f"Order #{order_id} is complete! Leave a review to help others find great professionals.",
-                f"/orders/{order_id}#review",
-                email=True,
-                email_dedupe=f"review_request:{order_id}")
+            _complete_approved_order(db, order, worker_payout)
 
         # Complete the exact payout lifecycle in the same transaction as the
         # milestone/order transition. This CAS binds completion to the
@@ -16689,13 +16906,35 @@ def _handle_routes(db):
         if not user or not user['is_admin']:
             return error_response("Admin access required", 403)
         body = get_body()
-        if body.get("resolution") != "refund_to_employer":
+        release = body.get("resolution") == "release_to_worker"
+        if release:
+            raw_id = str(body.get('order_id'))
+            if not re.fullmatch(r'[1-9][0-9]{0,18}', raw_id) or int(raw_id) > 9223372036854775807:
+                if ADMIN_RELEASE_TO_WORKER_ENABLED:
+                    return error_response('Invalid order_id', 409)
+                release = False
+            elif not db.execute("""SELECT 1 FROM payout_release_attempts WHERE order_id=?
+                                   AND expected_order_status='disputed'
+                                   AND status IN ('processor_succeeded','committed')""",
+                                [int(raw_id)]).fetchone():
+                release = ADMIN_RELEASE_TO_WORKER_ENABLED and not db.execute("""
+                    SELECT 1 FROM orders o
+                    LEFT JOIN jobs j ON j.id=o.job_id
+                    LEFT JOIN services s ON s.id=o.service_id
+                    LEFT JOIN hourly_contracts hc ON hc.order_id=o.id
+                    WHERE o.id=? AND (hc.id IS NOT NULL OR j.budget_type='hourly' OR s.pricing_type='hourly')
+                    """, [int(raw_id)]).fetchone()
+        if not release and body.get("resolution") != "refund_to_employer":
             return error_response("Only refund_to_employer is enabled; release, split, and hourly paths remain disabled.", 503)
         step_error, step_status = require_admin_step_up(db, user, body, "admin_resolve_dispute")
         if step_error:
             return error_response(step_error, step_status)
         try:
             order_id = int(body.get("order_id"))
+            if release:
+                cents, replayed = _admin_release_to_worker(db, order_id, user['id'])
+                return json_response({"ok": True, "resolution": "release_to_worker", "status": "succeeded",
+                                      "amount_cents": cents, "idempotent_replay": replayed})
             result = issue_dispute_refund(db, order_id, user['id'])
         except (TypeError, ValueError) as exc:
             return error_response(str(exc), 409)
