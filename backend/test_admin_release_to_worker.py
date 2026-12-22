@@ -1,0 +1,282 @@
+"""Admin settlement through the live payout ledger, with offline Stripe fixtures."""
+import os
+import secrets
+import sqlite3
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import stripe as stripe_sdk
+import test_payout_attempt_ledger as payouts
+import test_refund_dispute_ledger as refunds
+import test_transaction_lifecycle_regressions as fixtures
+from test_deep_audit_regressions import load_api_core
+
+
+class AdminReleaseTests(unittest.TestCase):
+    _seed = fixtures.TransactionLifecycleRegressionTests._seed
+    request = fixtures.TransactionLifecycleRegressionTests.request
+    hire_job_one = fixtures.TransactionLifecycleRegressionTests.hire_job_one
+    tearDown = fixtures.TransactionLifecycleRegressionTests.tearDown
+    _seed_release = payouts.PayoutAttemptLedgerTests._seed_release
+    _create_refund = refunds.RefundDisputeLedgerTests._create_refund
+
+    _fixture_setup = fixtures.TransactionLifecycleRegressionTests.setUp
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {'GHH_ADMIN_RELEASE_TO_WORKER_ENABLED': '1'})
+        env.start()
+        self.addCleanup(env.stop)
+        self._fixture_setup()
+        self.confirmation = secrets.token_hex(16)
+        with self.api.get_db() as db:
+            db.execute("INSERT INTO users(id,email,name,password_hash,is_admin) VALUES (4,'admin@x','Admin',?,1)",
+                       [self.api.hash_password(self.confirmation)])
+            db.execute("INSERT INTO sessions(user_id,token,expires_at) VALUES(4,'admin',datetime('now','+1 day'))")
+            db.execute("UPDATE services SET pricing_type='fixed',price=10 WHERE id=1")
+        self.transfer = mock.Mock(side_effect=lambda **kw: fixtures.exact_transfer('tr_release', kw))
+        self.api.stripe.Transfer = SimpleNamespace(create=self.transfer)
+        self.retrieve = mock.Mock()
+        self.refund = mock.Mock(side_effect=self._create_refund)
+        self.refund_list = mock.Mock(return_value={'data': [], 'has_more': False})
+        self.api.stripe.Refund = SimpleNamespace(create=self.refund, retrieve=self.retrieve, list=self.refund_list)
+        self.order_id = 10
+
+    def service(self, delivered=True, disputed=True):
+        self._seed_release(10, 20, intent_id='pi_10', evidence_source='processor_create')
+        with self.api.get_db() as db:
+            db.execute("UPDATE orders SET service_id=1,status='in_progress' WHERE id=10")
+            db.execute("UPDATE milestones SET status='in_progress' WHERE id=20")
+        if delivered:
+            self.submit()
+        if disputed:
+            self.dispute()
+
+    def submit(self):
+        status, body = self.request('POST', f'/orders/{self.order_id}/submit', 'tok-worker', {'notes': 'Delivered'})
+        self.assertEqual(status, 200, body)
+
+    def dispute(self):
+        status, body = self.request('POST', f'/orders/{self.order_id}/dispute', payload={'reason': 'Review requested'})
+        self.assertEqual(status, 200, body)
+
+    def job(self):
+        status, body = self.hire_job_one()
+        self.assertEqual(status, 201, body)
+        self.order_id = self.row('SELECT id FROM orders')[0]
+        self.submit()
+
+    def age(self, days):
+        with self.api.get_db() as db:
+            db.execute("UPDATE orders SET submitted_at=strftime('%Y-%m-%dT%H:%M:%SZ','now',?)", [f'-{days} days'])
+
+    def row(self, query):
+        with self.api.get_db() as db:
+            return tuple(db.execute(query).fetchone())
+
+    def resolve(self, resolution='release_to_worker', token='admin', **changes):
+        payload = dict(order_id=self.order_id, resolution=resolution, admin_password=self.confirmation)
+        payload.update(changes)
+        return self.request('POST', '/admin/resolve-dispute', token, payload)
+
+    def assert_released_once(self, cents):
+        for replay in (False, True):
+            status, body = self.resolve()
+            self.assertEqual(status, 200, body)
+            self.assertTrue(body['ok'])
+            self.assertEqual(body['resolution'], 'release_to_worker')
+            self.assertEqual(body['idempotent_replay'], replay)
+            self.assertEqual(body['amount_cents'], cents)
+        self.transfer.assert_called_once()
+        self.assertEqual(self.transfer.call_args.kwargs['amount'], cents)
+        self.assertEqual(self.row('SELECT status FROM orders'), ('completed',))
+        self.assertEqual(self.row('SELECT status, released_at IS NOT NULL FROM milestones'), ('approved', 1))
+        self.assertEqual(self.row('SELECT status FROM escrow_holds'), ('released',))
+        self.assertEqual(self.row('SELECT status,lifecycle_status FROM payout_release_attempts'), ('committed', 'completed'))
+        self.assertEqual(self.row('SELECT COUNT(*) FROM payout_transfers'), (1,))
+        self.assertEqual(self.row('SELECT total_orders_completed FROM worker_profiles WHERE user_id=1'), (1,))
+        self.assertEqual(self.row('SELECT total_orders FROM employer_profiles'), (1,))
+        self.assertEqual(self.row("SELECT COUNT(*) FROM notifications WHERE type='order_completed'"), (2,))
+        self.assertEqual(self.row("SELECT COUNT(*) FROM notifications WHERE type='review_request'"), (1,))
+        self.assertEqual(self.row("SELECT COUNT(*) FROM audit_log WHERE user_id=4 AND action='admin_release_to_worker'"), (1,))
+
+    def test_disabled_unless_exact_one(self):
+        self.service()
+        with mock.patch.dict(os.environ):
+            for value in (None, '0', 'true', 'yes', ' 1', '1 '):
+                os.environ.pop('GHH_ADMIN_RELEASE_TO_WORKER_ENABLED', None)
+                if value is not None:
+                    os.environ['GHH_ADMIN_RELEASE_TO_WORKER_ENABLED'] = value
+                api = load_api_core()
+                api.stripe = self.api.stripe
+                self.api = api
+                self.assertEqual(self.resolve(), (503, {'error': 'Only refund_to_employer is enabled; release, split, and hourly paths remain disabled.'}))
+        self.transfer.assert_not_called()
+
+    def test_disputed_service_release_replay_and_refund_exclusion(self):
+        self.service()
+        self.assert_released_once(1000)
+        self.assertEqual(self.row('SELECT status,resolution FROM disputes'), ('resolved_release', 'release_to_worker'))
+        self.assertEqual(self.row('SELECT total_orders FROM services'), (1,))
+        self.assertEqual(self.resolve('refund_to_employer')[0], 409)
+        self.refund.assert_not_called()
+
+    def test_admin_and_password_required(self):
+        self.service()
+        self.assertEqual(self.resolve(token='tok-employer')[0], 403)
+        self.assertEqual(self.request('POST', '/admin/resolve-dispute', 'admin',
+                                      {'order_id': 10, 'resolution': 'release_to_worker'})[0], 403)
+        self.assertEqual(self.resolve(admin_password=secrets.token_hex(12))[0], 403)
+        self.transfer.assert_not_called()
+
+    def test_undelivered(self):
+        self.service(delivered=False)
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_split_hourly_and_partial_stay_closed(self):
+        self.service()
+        self.assertEqual(self.resolve('split')[0], 503)
+        with self.api.get_db() as db:
+            db.execute("UPDATE services SET pricing_type='hourly'")
+        self.assertEqual(self.resolve()[0], 503)
+        with self.api.get_db() as db:
+            db.execute("UPDATE services SET pricing_type='fixed'")
+            db.execute("UPDATE escrow_holds SET status='partial'")
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_disputed_job(self):
+        self.job()
+        self.dispute()
+        self.assert_released_once(2500)
+        self.assertEqual(self.row('SELECT status FROM jobs WHERE id=1'), ('completed',))
+
+    def test_silent_job_uses_elapsed_time_since_submission(self):
+        self.job()
+        self.age(13)
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+        self.age(14)
+        self.assert_released_once(2500)
+        self.assertEqual(self.row('SELECT COUNT(*) FROM disputes'), (0,))
+        self.assertEqual(self.row('SELECT status FROM jobs WHERE id=1'), ('completed',))
+
+    def test_silent_service_ineligible(self):
+        self.service(disputed=False)
+        self.age(15)
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_refunded_service(self):
+        self.service()
+        self.assertEqual(self.resolve('refund_to_employer')[0], 200)
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_pending_refund(self):
+        self.service()
+        self.refund.side_effect = lambda **kw: dict(self._create_refund(**kw), status='pending')
+        self.assertEqual(self.resolve('refund_to_employer')[0], 202)
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_ambiguous_refund(self):
+        self.service()
+        self.refund.side_effect = stripe_sdk.APIConnectionError('offline')
+        self.assertEqual(self.resolve('refund_to_employer')[0], 202)
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_processor_only_refund_or_unavailable_lookup(self):
+        self.service()
+        self.refund_list.return_value = {'data': [{'id': 're_external'}]}
+        self.assertEqual(self.resolve()[0], 409)
+        self.refund_list.side_effect = stripe_sdk.APIConnectionError('offline')
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_refund_prepared_during_preflight_wins(self):
+        self.service()
+        def preflight(**kw):
+            self.refund_list.side_effect = None
+            self.refund.side_effect = stripe_sdk.APIConnectionError('offline')
+            with self.api.get_db() as db:
+                self.api.issue_dispute_refund(db, 10, 4)
+            return {'data': []}
+        self.refund_list.side_effect = preflight
+        self.assertEqual(self.resolve()[0], 409)
+        self.refund.assert_called_once()
+        self.transfer.assert_not_called()
+        self.assertEqual(self.row('SELECT COUNT(*) FROM payout_release_attempts'), (0,))
+
+    def test_resume_after_payout_commit_before_local_completion(self):
+        self.service()
+        with mock.patch.object(self.api, '_complete_approved_order', side_effect=ValueError('interrupted')):
+            self.assertEqual(self.resolve()[0], 409)
+        self.assertEqual(self.row('SELECT status,lifecycle_status FROM payout_release_attempts'), ('committed', 'pending'))
+        self.assertEqual(self.row('SELECT status FROM disputes'), ('open',))
+        self.assert_released_once(1000)
+
+    def test_provenance_required(self):
+        self.service()
+        with self.api.get_db() as db:
+            db.execute("UPDATE escrow_holds SET stripe_payment_intent_id='pi_unrelated'")
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_old_disputes_migrate_without_losing_refund_bindings(self):
+        with self.api.get_db() as db:
+            db.execute('DROP TABLE disputes')
+            db.execute(self.api._REFUND_ONLY_DISPUTES_SQL)
+            for sql in self.api._REFUND_TRIGGER_SQL.values():
+                db.execute(sql)
+        self.service()
+        self.assertEqual(self.resolve('refund_to_employer')[0], 200)
+        original = self.row('SELECT * FROM disputes')
+        with mock.patch.object(self.api, 'ADMIN_RELEASE_TO_WORKER_ENABLED', False):
+            self.api.init_db()
+            with self.api.get_db() as db:
+                self.assertTrue(self.api._required_table_schema_is_valid(db, 'disputes', self.api._REFUND_ONLY_DISPUTES_SQL))
+        self.api.init_db()
+        self.api.init_db()
+        self.assertEqual(self.row('SELECT * FROM disputes'), original)
+        self.assertEqual(self.resolve('refund_to_employer')[0], 200)
+        self.refund.assert_called_once()
+        with self.api.get_db() as db:
+            self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute('DELETE FROM disputes')
+
+    def test_unready_account(self):
+        self.service()
+        self.api.stripe.Account.retrieve.side_effect = lambda _: {'payouts_enabled': False}
+        self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_not_called()
+
+    def test_ambiguous_transfer_frozen_and_blocks_refund(self):
+        self.service()
+        self.transfer.side_effect = stripe_sdk.APIConnectionError('offline')
+        for _ in range(2):
+            self.assertEqual(self.resolve()[0], 409)
+        self.transfer.assert_called_once()
+        self.assertEqual(self.row('SELECT status,lifecycle_status FROM payout_release_attempts'), ('unknown', 'manual_review'))
+        self.assertEqual(self.row('SELECT COUNT(*) FROM payout_release_conflict_evidence'), (1,))
+        self.assertEqual(self.resolve('refund_to_employer')[0], 409)
+        self.refund.assert_not_called()
+
+    def test_refund_cannot_race_transfer_no_writer_during_processor_io(self):
+        self.service()
+        observed = []
+        def transfer(**kw):
+            with sqlite3.connect(os.environ['DATABASE_PATH'], timeout=0) as writer:
+                writer.execute('BEGIN IMMEDIATE')
+            with self.api.get_db() as db:
+                with self.assertRaises(ValueError):
+                    self.api.issue_dispute_refund(db, 10, 4)
+            observed.append(True)
+            return fixtures.exact_transfer('tr_race', kw)
+        self.transfer.side_effect = transfer
+        self.assert_released_once(1000)
+        self.assertEqual(observed, [True])
+        self.refund.assert_not_called()
