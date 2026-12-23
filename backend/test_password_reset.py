@@ -388,6 +388,32 @@ class PasswordResetTests(unittest.TestCase):
         self.assertIs(self.google()[1]['credentials_reset'], False)
         self.assertEqual(self.me(first['token']), 200)
 
+    def join_notices(self):
+        return [tuple(r) for r in self.db.execute(
+            "SELECT title,link FROM notifications WHERE user_id=1 AND type='payout_account_check'")]
+
+    def bind_payout(self, account_id):
+        self.db.execute("INSERT OR IGNORE INTO worker_profiles (user_id) VALUES (1)")
+        self.db.execute("UPDATE worker_profiles SET payout_account_id=?,payout_method='stripe_connect_active' WHERE user_id=1",
+                        [account_id])
+        self.db.commit()
+
+    def test_join_asks_the_owner_to_check_an_earlier_payout_account_once(self):
+        self.bind_payout('acct_early')
+        self.assertIs(self.google()[1]['credentials_reset'], True)
+        self.assertEqual(self.join_notices(), [('Check your payout account', '/payments')])
+        row = self.db.execute('SELECT payout_account_id,payout_method FROM worker_profiles WHERE user_id=1').fetchone()
+        self.assertEqual(tuple(row), ('acct_early', 'stripe_connect_active'))  # tells the owner, changes no payout setting
+        self.google()
+        self.assertEqual(len(self.join_notices()), 1)
+
+    def test_join_without_a_live_payout_account_sends_no_payout_notice(self):
+        for account_id in (None, '', 'acct_sim_1'):
+            self.bind_payout(account_id)
+            self.db.execute("UPDATE users SET google_sub=NULL WHERE id=1"); self.db.commit()
+            self.assertIs(self.google()[1]['credentials_reset'], True)
+        self.assertEqual(self.join_notices(), [])
+
     def test_owner_can_set_a_password_again_by_email(self):
         self.google()
         self.assertEqual(self.forgot()[0], 200)
