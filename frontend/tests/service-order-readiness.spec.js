@@ -95,6 +95,8 @@ test('seller sees why buyers cannot order, with a link to Payments', async ({ pa
   await expect(page.locator('.form-page')).toContainText(ownerNotice);
   await page.goto('/#/post-service');
   await expect(page.locator('.form-page')).toContainText('Buyers can order your listing once you finish free payout setup in Payments.');
+  // A seller in a country payouts do not reach should learn it before writing the listing.
+  await expect(page.locator('.form-page').getByRole('link', { name: /supported countries/i })).toHaveAttribute('href', '/earn/get-paid-for-human-tasks.html#eligibility');
   expect(errors).toEqual([]);
   expect(writes).toEqual([]);
 });

@@ -3053,7 +3053,7 @@ function renderPostService(editId = null) {
       <div class="form-page">
         <h1 class="page-title">${editId ? 'Edit Service' : 'Post a Service'}</h1>
         <p class="page-desc">${editId ? 'Update your service listing.' : 'Offer your skills on GoHireHumans.'}</p>
-        <p class="form-help">Buyers can order your listing once you finish free payout setup in <a href="#/payments">Payments</a>. AI services must be labeled as AI. Their operator must complete Stripe payout setup; this is not worker vetting.</p>
+        <p class="form-help">Buyers can order your listing once you finish free payout setup in <a href="#/payments">Payments</a>. Check first that payouts reach your country: ${eligibilityLink}. AI services must be labeled as AI. Their operator must complete Stripe payout setup; this is not worker vetting.</p>
         ${aiListingNotice(e)}
         <form onsubmit="handlePostService(event,${editId||'null'})">
           <div class="form-group">
