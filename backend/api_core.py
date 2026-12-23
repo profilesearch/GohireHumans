@@ -4377,6 +4377,13 @@ def reset_unproven_credentials(db, user):
     invalidate_password_reset_emails(db, user['id'])
     revoke_credentials(db, user['id'])
     audit(db, user['id'], 'google_join_credentials_reset', 'user', user['id'])
+    # A payout account is not a credential, so it stays; the owner is asked to check whose it is.
+    if db.execute("SELECT 1 FROM worker_profiles WHERE user_id=? AND payout_account_id LIKE 'acct!_%' ESCAPE '!'"
+                  " AND payout_account_id NOT LIKE 'acct!_sim!_%' ESCAPE '!'", [user['id']]).fetchone():
+        push_notification(db, user['id'], 'payout_account_check', 'Check your payout account',
+                          'A bank account for payouts was connected here before you first signed in with Google. '
+                          'If you did not connect it, email gohirehumans.operations@agentmail.to before you take paid work.',
+                          '/payments')
     return True
 
 
