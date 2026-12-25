@@ -1,4 +1,6 @@
 # GoHireHumans MCP Server
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-profilesearch-gohirehumans-48689894/badge.svg)](https://www.tensorblock.co/mcp/servers/github-profilesearch-gohirehumans-48689894)
+
 
 <!-- mcp-name: io.github.profilesearch/gohirehumans -->
 
