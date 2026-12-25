@@ -2674,6 +2674,18 @@ class BackendRegressionTests(unittest.TestCase):
 
 
 class FrontendStaticRegressionTests(unittest.TestCase):
+    def test_public_pages_do_not_send_people_to_messaging_the_site_lacks(self):
+        """There is no messages route: a buyer asks in the task, a worker answers in the application."""
+        root = Path(__file__).resolve().parents[1]
+        self.assertNotRegex((root / "backend/api_core.py").read_text(encoding="utf-8"), r"\^?/(?:messages|conversations)\b",
+                            "a messages route exists now: update the pages and drop this test")
+        offer = re.compile(r"\b(?:through|via|using)\s+(?:in-app\s+|built-in\s+|on-platform\s+)?(?:messaging|messages|chat)\b", re.I)
+        # Blog posts are left out: they give general advice about other tools ("never share passwords via chat").
+        pages = [*(root / "frontend").glob("*.html"), *(root / "frontend").glob("llms*.txt")]
+        self.assertGreater(len(pages), 20)
+        found = [(p.name, m.group(0)) for p in pages for m in offer.finditer(p.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [])
+
     def test_public_marketplace_pages_do_not_render_api_strings_with_raw_innerhtml(self):
         risky = []
         for rel in [
