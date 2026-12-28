@@ -64,6 +64,8 @@ for (const seller of [false, true]) {
       await expect(page.locator('.detail-page')).toContainText(notice);
       await page.goto('/#/my-services');
       await expect(page.locator('.task-card')).toContainText(notice);
+      // A seller read "active" here while buyers could not see the listing.
+      await expect(page.locator('.task-card .badge').first()).toHaveText('hidden');
     }
     expect(errors).toEqual([]);
   });
