@@ -634,6 +634,11 @@
       "permanent": true
     },
     {
+      "source": "/five-person-test",
+      "destination": "/five-person-test.html",
+      "permanent": true
+    },
+    {
       "source": "/pre-handoff-qa",
       "destination": "/pre-handoff-qa.html",
       "permanent": true
