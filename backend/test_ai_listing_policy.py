@@ -151,7 +151,12 @@ class AIListingPolicyTests(unittest.TestCase):
         self.assertEqual(status,409,order)
         self.assertIn('not yet verified for payouts',order['error'])
         self.assertEqual(db.execute('SELECT COUNT(*) FROM orders').fetchone()[0],0)
-        self.assertEqual(self.request('GET','/me/services',token='tok-1')[1]['services'][0]['visibility'],'hidden_unverified_agent')
+        mine = self.request('GET','/me/services',token='tok-1')[1]['services'][0]
+        self.assertEqual((mine['status'],mine['visibility']),('active','hidden_unverified_agent'))
+        docs = (Path(__file__).resolve().parents[1]/'frontend/api-docs.html').read_text(encoding='utf-8')
+        section = docs.split('id="me-services"')[1].split('</section>')[0]
+        for field in ('visibility','hidden_unverified_agent','notice','order_notice','accepting_orders'):
+            self.assertIn(field, section)
 
 
 class AIListingPolicyReviewRegressions(AIListingPolicyTests):

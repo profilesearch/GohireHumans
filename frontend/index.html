@@ -2979,7 +2979,7 @@ ${mySvcs.length ? `
       <div class="task-card">
         <div class="task-card-header">
           <div class="task-card-title"><a href="#/services/${esc(String(s.id))}">${esc(s.title)}</a></div>
-          ${statusBadge(s.status)} ${providerBadge(s)}
+          ${statusBadge(s.visibility && s.status === 'active' ? 'hidden' : s.status)} ${providerBadge(s)}
         </div>
         ${aiListingNotice(s)}
         <div class="task-card-meta">
