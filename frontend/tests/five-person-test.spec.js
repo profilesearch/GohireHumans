@@ -24,6 +24,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
     await expect(page.locator('main')).toContainText('no past customer results to show yet');
     await expect(page.locator('main')).toContainText('starting the working day after you\'ve paid');
     await expect(page.locator('main')).toContainText('yours to test');
+    await expect(page.locator('main')).toContainText('Testers are everyday people from GoHireHumans or hired for your test.');
     const asks = page.getByRole('link', { name: 'Ask for a test' });
     await expect(asks).toHaveCount(2);
     for (const ask of await asks.all()) {
