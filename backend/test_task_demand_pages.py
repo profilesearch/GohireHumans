@@ -67,7 +67,8 @@ PAGES = {
                  "Anyone can open a link in a public post", "medical", "client", "passwords",
                  "Sexual or misleading", "Pirated", "the right to share", "license",
                  "Don't run programs or scripts from a buyer", "Delete the buyer's files",
-                 "say so in your application", "Request Revision"),
+                 "say so in your application", "Request Revision",
+                 "Retraining a whole model of that size"),
     },
 }
 SHARED_PHRASES = (
