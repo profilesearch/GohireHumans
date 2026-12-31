@@ -516,7 +516,7 @@ TOOLS = [
     },
     {
         "name": "get_pricing_info",
-        "description": "Get GoHireHumans' fees and payment terms: workers receive the listed payout, and employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured; joining and listing are free. Also compares fees with Fiverr, Upwork, Freelancer.com and Toptal, and explains how payment and approval work (GoHireHumans is not an escrow provider). Read-only; no API key needed. Use this for cost questions or before quoting a total to the account owner. For what the platform is and how it works, use get_platform_info.",
+        "description": "Get GoHireHumans' fees and payment terms: workers receive the listed payout, and employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured (GPU work has its own cost-recovery fee); joining and listing are free. Also compares fees with Fiverr, Upwork, Freelancer.com and Toptal, and explains how payment and approval work (GoHireHumans is not an escrow provider). Read-only; no API key needed. Use this for cost questions or before quoting a total to the account owner. For what the platform is and how it works, use get_platform_info.",
         "inputSchema": {
             "type": "object",
             "properties": {}
@@ -1185,6 +1185,7 @@ def handle_get_pricing_info(args):
 ## Fee structure
 - Workers receive the listed payout.
 - Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.
+- GPU work (category gpu_work) has its own fee instead: 3.25% of the listed payout plus $2.63. It only covers estimated payment costs. It is higher than the usual fee under about $350 and lower above.
 - Free to join. No subscription fees and no listing fees.
 
 ## How it compares

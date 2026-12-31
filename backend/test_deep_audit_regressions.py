@@ -3514,7 +3514,7 @@ class FrontendStaticRegressionTests(unittest.TestCase):
                 if internal and re.search(r'(?:\?|&)utm_(?:source|medium|campaign|content|term)=', url, re.IGNORECASE):
                     failures.append(f"{rel}: internal UTM link {url}")
         self.assertEqual(failures, [])
-        self.assertEqual(bootstrap_count, 140)  # +1 five-person test page
+        self.assertEqual(bootstrap_count, 141)  # +1 GPU jobs page
 
         bootstrap = (REPO_ROOT / "frontend/analytics-bootstrap.js").read_text(encoding="utf-8")
         for snippet in [
@@ -4014,9 +4014,9 @@ class FrontendStaticRegressionTests(unittest.TestCase):
         frontend = (REPO_ROOT / "frontend/index.html").read_text(encoding="utf-8")
         for required in [
             "Hiring temporarily paused",
-            "async function handleHire(jobId, applicationId, budgetType, budgetAmount)",
-            "confirmHire(${jobId},${applicationId})",
-            "async function confirmHire(jobId, applicationId)",
+            "async function handleHire(jobId, applicationId, budgetType, budgetAmount, category)",
+            "confirmHire(${jobId},${applicationId},${jsArg(category)})",
+            "async function confirmHire(jobId, applicationId, category)",
             "confirmHourlyHire(${jobId},${applicationId})",
             "async function confirmHourlyHire(jobId, applicationId)",
             "body: { application_id: applicationId, weekly_hour_cap: weeklyCap }",

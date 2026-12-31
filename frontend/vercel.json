@@ -394,6 +394,11 @@
       "permanent": true
     },
     {
+      "source": "/hire/gpu-jobs",
+      "destination": "/hire/gpu-jobs.html",
+      "permanent": true
+    },
+    {
       "source": "/hire/lead-researchers",
       "destination": "/hire/lead-researchers.html",
       "permanent": true

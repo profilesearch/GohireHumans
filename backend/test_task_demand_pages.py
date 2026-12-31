@@ -50,6 +50,26 @@ PAGES = {
         "categories": {"media_capture", "video_editing", "content_creation"},
         "must": ("shot list", "vertical", "fake reviews", "disclose", "consent"),
     },
+    # Trial page (kept or removed on 2027-02-03). No price table: there are no past GPU jobs to base one on.
+    # Its three drafts are briefs to fill in, so they are longer than the card text.
+    "/hire/gpu-jobs.html": {
+        "modified": "2026-12-31",
+        "title": "GPU Jobs: Render, Train, Transcribe | GoHireHumans",
+        "h1": "Get a job done by someone with a strong graphics card",
+        "categories": {"gpu_work"},
+        "shared": ("3.25% of the worker's pay plus $2.63", "It only covers our estimated costs",
+                   "On jobs under about $350, that's more than buyers usually pay here",
+                   "Workers must finish Stripe payout setup before they can apply"),
+        "min_examples": 3,
+        "min_drafts": 3,
+        "briefs": True,
+        "must": ("nobody had listed graphics card work here yet", "no file upload and no private messages",
+                 "Anyone can open a link in a public post", "medical", "client", "passwords",
+                 "Sexual or misleading", "Pirated", "the right to share", "license",
+                 "Don't run programs or scripts from a buyer", "Delete the buyer's files",
+                 "say so in your application", "Request Revision",
+                 "Retraining a whole model of that size"),
+    },
 }
 SHARED_PHRASES = (
     "Example tasks you can post",
@@ -76,6 +96,7 @@ INBOUND = {
     "/hire/voice-over.html": ("hire/index.html", "hire/hire-video-editor.html", BLOG),
     "/hire/subtitles-captions.html": ("hire/index.html", "hire/hire-video-editor.html", "hire/hire-translator.html", BLOG),
     "/hire/short-video-creators.html": ("hire/index.html", "hire/hire-video-editor.html", BLOG),
+    "/hire/gpu-jobs.html": ("hire/index.html", "services.html", "hire/hire-video-editor.html", "hire/hire-ai-developer.html"),
     "/hire/website-testers.html": ("hire/index.html", "hire/hire-web-developer.html", "use-cases/website-qa-task.html", BLOG),
 }
 
@@ -203,7 +224,7 @@ def page_problems(path, source, spec, categories):
     problems += [f"FAQ: {p}" for p in faq_contract_problems(source)]
     problems += [f"claim: {c}" for c in claim_problems(source)]
     problems += [f"fee snippet: {c}" for c in fee_snippet_problems(source)]
-    for phrase in SHARED_PHRASES + spec["must"]:
+    for phrase in spec.get("shared", SHARED_PHRASES) + spec["must"]:
         if phrase not in source:
             problems.append(f"missing {phrase!r}")
     lower = source.lower()
@@ -226,7 +247,7 @@ def page_problems(path, source, spec, categories):
                 examples += 1
                 if not query.get("draft_skills", [""])[0].strip():
                     problems.append(f"draft without skills: {href[:80]}")
-                if query.get("draft_description") != a["desc"]:
+                if not spec.get("briefs") and query.get("draft_description") != a["desc"]:
                     problems.append(f"draft description differs from card: {href[:80]}")
         elif href.startswith("/") and not parsed.netloc and not href.startswith("/#"):
             target = FRONTEND / parsed.path.lstrip("/")
@@ -234,9 +255,9 @@ def page_problems(path, source, spec, categories):
                 target /= "index.html"
             if not target.is_file():
                 problems.append(f"missing internal target {href}")
-    if examples < 4:
+    if examples < spec.get("min_examples", 4):
         problems.append(f"only {examples} example drafts")
-    if drafts < examples + 2:
+    if drafts < spec.get("min_drafts", examples + 2):
         problems.append("hero and closing draft CTAs")
     problems += seller_problems(source, page)
     return problems

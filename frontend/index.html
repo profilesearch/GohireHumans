@@ -566,7 +566,7 @@ function safeExternalHref(value) {
     return '';
   }
 }
-function formatCategory(cat) { return (cat || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); }
+function formatCategory(cat) { return (cat || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).replace(/^Gpu\b/, 'GPU'); }
 // Serialize API values for onclick.
 function jsArg(value) { return esc(JSON.stringify(value === undefined ? null : value)); }
 // Zero is real; missing/invalid counters show a dash.
@@ -1684,7 +1684,7 @@ async function loadCategories() {
   function normalize(list) {
     return list.map(c => {
       if (typeof c === 'string') {
-        return { slug: c, name: c.replace(/_/g,' ').replace(/\b\w/g, l => l.toUpperCase()) };
+        return { slug: c, name: formatCategory(c) };
       }
       return c;
     });
@@ -2039,8 +2039,8 @@ async function handleOrderService(id) {
       body.innerHTML = `<dl class="fee-breakdown">
         ${quoted.hours !== null ? `<div><dt>Hours</dt><dd>${esc(quoted.hours)}</dd></div>` : ''}
         <div><dt>Service amount</dt><dd>${serviceCents(quoted.base_amount_cents)}</dd></div>
-        <div><dt>Fixed processing charge</dt><dd>${serviceCents(quoted.processing_fee_cents)}</dd></div>
-        <div><dt>GoHireHumans fee</dt><dd>${serviceCents(quoted.platform_fee_cents)}</dd></div>
+        ${quoted.fee_policy_version === GPU_FEE_POLICY ? `<div><dt>GPU job fee (${GPU_FEE_TEXT})<br><small>Covers payment costs only</small></dt><dd>${serviceCents(quoted.processing_fee_cents)}</dd></div>` : `<div><dt>Fixed processing charge</dt><dd>${serviceCents(quoted.processing_fee_cents)}</dd></div>
+        <div><dt>GoHireHumans fee</dt><dd>${serviceCents(quoted.platform_fee_cents)}</dd></div>`}
         <div class="fee-breakdown-total"><dt><strong>Total charge</strong></dt><dd><strong>${serviceCents(quoted.total_charge_cents)}</strong></dd></div></dl>
         <p class="modal-section-label">Order notes</p><p class="text-wrap-pre">${esc(command.notes) || 'None'}</p>`;
       submit.textContent = 'Place Order';
@@ -3225,7 +3225,7 @@ async function renderPostJob() {
     <div class="form-page">
       <h1 class="page-title">Post a Job</h1>
       ${query.has('draft_ref') && !draft.ref ? `<p role="alert">${unavailableDraft}</p>` : ''}
-      <p class="page-desc">Describe what you need done and receive applications from skilled workers. ${HOURLY_JOB_HIRING_ENABLED ? '' : 'Fixed-price jobs only for now; hourly hiring is not available. '}Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</p>
+      <p class="page-desc">Describe what you need done and receive applications from skilled workers. ${HOURLY_JOB_HIRING_ENABLED ? '' : 'Fixed-price jobs only for now; hourly hiring is not available. '}<span id="job-fee-usual">Workers receive the listed payout; employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</span></p>
       <div class="safety-notice">
         <div class="safety-notice-icon">${I.shield}</div>
         <div class="safety-notice-body">
@@ -3245,7 +3245,7 @@ async function renderPostJob() {
         <div class="form-row">
           <div class="form-group">
             <label class="label" for="job-category">Category *</label>
-            <select class="select" id="job-category" name="category" required>
+            <select class="select" id="job-category" name="category" onchange="updateJobFee()" required>
               ${getDraftCategoryOptions(cats, draft.category)}
             </select>
           </div>
@@ -3272,9 +3272,10 @@ async function renderPostJob() {
           </div>
           <div class="form-group">
             <label class="label" id="jobBudgetLabel" for="jobBudgetAmount">Budget ($) *</label>
-            <input class="input" type="number" name="budget_amount" id="jobBudgetAmount" min="1" step="0.01" placeholder="25.00" required value="${formValue(draft.budget_amount)}">
+            <input class="input" type="number" name="budget_amount" id="jobBudgetAmount" min="1" step="0.01" placeholder="25.00" required value="${formValue(draft.budget_amount)}" oninput="updateJobFee()">
           </div>
         </div>
+        <p id="job-fee-gpu" class="form-help mb-4" aria-live="polite" hidden></p>
         ${HOURLY_JOB_HIRING_ENABLED ? `<div class="form-group" id="estHoursGroup" hidden>
           <label class="label" for="estHours">Estimated Hours</label>
           <input class="input" type="number" name="estimated_hours" id="estHours" min="1" placeholder="20">
@@ -3295,7 +3296,19 @@ async function renderPostJob() {
       </form>
     </div>`, 'post-job');
   window.jobRole?.suggest();
+  updateJobFee();
   requestAnimationFrame(() => toggleEstHours());
+}
+function updateJobFee() {
+  const line = document.getElementById('job-fee-gpu');
+  if (!line) return;
+  const gpu = document.getElementById('job-category').value === GPU_CATEGORY;
+  document.getElementById('job-fee-usual').hidden = gpu;
+  line.hidden = !gpu;
+  const budget = document.getElementById('jobBudgetAmount').value;
+  const fee = hireFeeBreakdown(budget, GPU_CATEGORY), extra = Math.round((fee.total - hireFeeBreakdown(budget).total) * 100) / 100;
+  line.textContent = `GPU jobs have their own fee: ${GPU_FEE_TEXT}. It covers payment costs only, and the worker gets your full budget. `
+    + (fee.base > 0 ? `If you hire at $${fee.base.toFixed(2)}, the fee is $${fee.processingFee.toFixed(2)} and you pay $${fee.total.toFixed(2)}.${extra ? ` That's $${Math.abs(extra).toFixed(2)} ${extra < 0 ? 'less' : 'more'} than our usual fee.` : ''}` : 'Enter a budget to see your total.');
 }
 
 function toggleLocationDetail() {
@@ -3458,10 +3471,10 @@ function applicantHireAction(job, a) {
   if (a.worker_payout_ready !== true) {
     return `<span class="applicant-hire-note">Can't be hired until they finish payout setup</span>`;
   }
-  return `<button class="btn btn-primary btn-sm" onclick="handleHire(${jsArg(job.id)},${jsArg(a.id)},${jsArg(job.budget_type)},${jsArg(job.budget_amount)})">Hire</button>`;
+  return `<button class="btn btn-primary btn-sm" onclick="handleHire(${jsArg(job.id)},${jsArg(a.id)},${jsArg(job.budget_type)},${jsArg(job.budget_amount)},${jsArg(job.category)})">Hire</button>`;
 }
 
-async function handleHire(jobId, applicationId, budgetType, budgetAmount) {
+async function handleHire(jobId, applicationId, budgetType, budgetAmount, category) {
   // Check payment status first
   try {
     const status = await api('/payments/status');
@@ -3498,8 +3511,8 @@ async function handleHire(jobId, applicationId, budgetType, budgetAmount) {
       </div>
       <div id="hire-fee-breakdown" class="fee-breakdown fee-breakdown--boxed" hidden>
         <div><span>Service amount</span><span id="hire-base">$0.00</span></div>
-        <div><span>GoHireHumans fee (1%)</span><span id="hire-platform-fee">$0.00</span></div>
-        <div><span>Processing fee (~3%)</span><span id="hire-processing-fee">$0.00</span></div>
+        ${category === GPU_CATEGORY ? `<div><span>GPU job fee (${GPU_FEE_TEXT})<br><small>Covers payment costs only</small></span><span id="hire-processing-fee">$0.00</span></div>` : `<div><span>GoHireHumans fee (1%)</span><span id="hire-platform-fee">$0.00</span></div>
+        <div><span>Processing fee (~3%)</span><span id="hire-processing-fee">$0.00</span></div>`}
         <div class="fee-breakdown-total"><span>Total charged</span><span id="hire-total">$0.00</span></div>
       </div>
       <div class="app-notice app-notice--boxed">
@@ -3508,12 +3521,12 @@ async function handleHire(jobId, applicationId, budgetType, budgetAmount) {
       </div>
       <div class="modal-actions">
         <button class="btn btn-ghost" onclick="this.closest('.modal-overlay').remove()">Cancel</button>
-        <button class="btn btn-primary" onclick="withBusy(this, () => confirmHire(${jobId},${applicationId}), 'Funding…')">Confirm &amp; Fund Payment</button>
+        <button class="btn btn-primary" onclick="withBusy(this, () => confirmHire(${jobId},${applicationId},${jsArg(category)}), 'Funding…')">Confirm &amp; Fund Payment</button>
       </div>
     </div>`;
   document.body.appendChild(overlay);
   openModalOverlay(overlay);
-  updateHireFeeBreakdown();
+  updateHireFeeBreakdown(category);
 }
 
 function feeComponentCents(baseCents, basisPoints) {
@@ -3521,10 +3534,13 @@ function feeComponentCents(baseCents, basisPoints) {
   return Math.max(1, Math.floor((baseCents * basisPoints + 5000) / 10000));
 }
 
-function hireFeeBreakdown(amount) {
+// GPU work has its own cost-recovery fee. The server refuses a hire whose confirmed total differs.
+const GPU_CATEGORY = 'gpu_work', GPU_FEE_POLICY = 'gpu-cost-recovery-v1', GPU_FEE_TEXT = '3.25% + $2.63';
+function hireFeeBreakdown(amount, category) {
   const baseCents = Math.round(Number(amount || 0) * 100);
-  const platformFeeCents = feeComponentCents(baseCents, 100);
-  const processingFeeCents = feeComponentCents(baseCents, 300);
+  const gpu = category === GPU_CATEGORY && baseCents > 0;
+  const platformFeeCents = gpu ? 0 : feeComponentCents(baseCents, 100);
+  const processingFeeCents = gpu ? feeComponentCents(baseCents, 325) + 263 : feeComponentCents(baseCents, 300);
   return {
     base: baseCents / 100,
     platformFee: platformFeeCents / 100,
@@ -3562,10 +3578,11 @@ function showHourlyHireModal(jobId, applicationId, hourlyRate) {
   updateHourlyHireFeeBreakdown(Number(hourlyRate || 0));
 }
 
-function renderHireFeeBreakdown(amount) {
-  const values = hireFeeBreakdown(amount);
+function renderHireFeeBreakdown(amount, category) {
+  const values = hireFeeBreakdown(amount, category);
   document.getElementById('hire-base').textContent = `$${values.base.toFixed(2)}`;
-  document.getElementById('hire-platform-fee').textContent = `$${values.platformFee.toFixed(2)}`;
+  const platformFee = document.getElementById('hire-platform-fee');
+  if (platformFee) platformFee.textContent = `$${values.platformFee.toFixed(2)}`;
   document.getElementById('hire-processing-fee').textContent = `$${values.processingFee.toFixed(2)}`;
   document.getElementById('hire-total').textContent = `$${values.total.toFixed(2)}`;
 }
@@ -3589,12 +3606,12 @@ function updateHourlyHireFeeBreakdown(hourlyRate) {
   });
 }
 
-function updateHireFeeBreakdown() {
+function updateHireFeeBreakdown(category) {
   const amount = parseFloat(document.getElementById('milestone-amount')?.value || '0');
   const box = document.getElementById('hire-fee-breakdown');
   if (!box) return;
   box.hidden = !(amount > 0);
-  if (amount > 0) renderHireFeeBreakdown(amount);
+  if (amount > 0) renderHireFeeBreakdown(amount, category);
 }
 
 async function confirmHourlyHire(jobId, applicationId) {
@@ -3619,7 +3636,7 @@ async function confirmHourlyHire(jobId, applicationId) {
   }
 }
 
-async function confirmHire(jobId, applicationId) {
+async function confirmHire(jobId, applicationId, category) {
   const desc = document.getElementById('milestone-desc')?.value || '';
   const amount = parseFloat(document.getElementById('milestone-amount')?.value || '0');
   const overlay = document.querySelector('.modal-overlay');
@@ -3627,7 +3644,8 @@ async function confirmHire(jobId, applicationId) {
     trackEvent('hire_attempted', { job_id: String(jobId), application_id: String(applicationId) });
     await api(`/jobs/${jobId}/hire`, {
       method: 'POST',
-      body: { application_id: applicationId, milestones: [{ description: desc, amount }] }
+      body: { application_id: applicationId, milestones: [{ description: desc, amount }],
+        ...(category === GPU_CATEGORY && { expected_total_cents: Math.round(hireFeeBreakdown(amount, category).total * 100) }) }
     });
     overlay?.remove();
     trackEvent('hire_completed', { job_id: String(jobId), application_id: String(applicationId) });
@@ -3804,8 +3822,8 @@ async function renderOrderDetail(id) {
             ${isEmployer && !isHourly && hasFundingSummary ? `<dl class="fee-breakdown mt-4">
               ${fundedAmountAvailable ? `<div><dt>Funded to date</dt><dd>$${(fundingSummary.base_cents/100).toFixed(2)}</dd></div>` : `<div><dt class="text-error">Exact historical funded amount unavailable; processor reconciliation required.</dt></div>`}
               ${chargeAmountAvailable ? `
-                <div><dt>GoHireHumans fee (1%)</dt><dd>$${(fundingSummary.platform_fee_cents/100).toFixed(2)}</dd></div>
-                <div><dt>Processing (~3%)</dt><dd>$${(fundingSummary.processing_fee_cents/100).toFixed(2)}</dd></div>
+                ${order.fee_policy_version === GPU_FEE_POLICY ? `<div><dt>GPU job fee (${GPU_FEE_TEXT})</dt><dd>$${(fundingSummary.processing_fee_cents/100).toFixed(2)}</dd></div>` : `<div><dt>GoHireHumans fee (1%)</dt><dd>$${(fundingSummary.platform_fee_cents/100).toFixed(2)}</dd></div>
+                <div><dt>Processing (~3%)</dt><dd>$${(fundingSummary.processing_fee_cents/100).toFixed(2)}</dd></div>`}
                 <div class="fee-breakdown-total"><dt>Charged to date</dt><dd>$${(fundingSummary.charged_total_cents/100).toFixed(2)}</dd></div>
               ` : `<div><dt class="text-error">Historical charge total unavailable; processor reconciliation required.</dt></div>`}
             </dl>` : ''}
@@ -4833,7 +4851,7 @@ function renderTerms() {
       <h2>1. Acceptance</h2><p>By using GoHireHumans you agree to these terms.</p>
       <h2>2. Services</h2><p>GoHireHumans is a two-sided marketplace connecting workers who post services with employers who post jobs. We do not employ workers directly.</p>
       <h2>3. Accounts</h2><p>You must provide accurate information and are responsible for your account security.</p>
-      <h2>4. Payments &amp; Fees</h2><p>Payments are processed via Stripe where configured. Workers receive the listed payout. Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured.</p>
+      <h2>4. Payments &amp; Fees</h2><p>Payments are processed via Stripe where configured. Workers receive the listed payout. Employers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured. GPU work has its own fee instead: 3.25% of the listed payout plus $2.63, which covers our estimated payment costs only. The total is shown before you pay.</p>
       <h2>5. Conduct</h2><p>Users must behave professionally. Violations may result in account suspension or ban.</p>
       <h2>6. Task issues</h2><p>GoHireHumans may review available task evidence and payment-provider rules. Both parties should participate in good faith.</p>
       <h2>7. Liability</h2><p>GoHireHumans acts as a marketplace and is not liable for work quality disputes between parties.</p>
