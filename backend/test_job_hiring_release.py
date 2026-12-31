@@ -593,6 +593,195 @@ class JobHiringReleaseTests(unittest.TestCase):
         self.assertEqual(status, 200, replay)
         self.assertEqual(self.payment_create.call_count, 1)
 
+    # ── a declined card never blocks the job ──────────────────────────────
+    def _stripe_error(self, name):
+        kind = type(name, (self.api.STRIPE_ERROR,), {})
+        return kind("processor refused")
+
+    def _hire_with_processor_error(self, name):
+        """One hire attempt that ends in this processor error; later attempts go through."""
+        works = self.payment_create.side_effect
+        self.payment_create.side_effect = self._stripe_error(name)
+        self.set_account_retrieve(fixtures.ready_connect_account)
+        outcome = self.hire_job_one()
+        self.payment_create.side_effect = works
+        return outcome
+
+    def _hire_rows(self):
+        with self.api.get_db() as db:
+            return {
+                "orders": db.execute("SELECT COUNT(*) FROM orders WHERE job_id=1").fetchone()[0],
+                "milestones": db.execute("SELECT COUNT(*) FROM milestones").fetchone()[0],
+                "attempts": [tuple(r) for r in db.execute(
+                    "SELECT attempt_number,status FROM funding_attempts ORDER BY id")],
+                "holds": [r[0] for r in db.execute("SELECT status FROM escrow_holds ORDER BY id")],
+                "job": db.execute("SELECT status FROM jobs WHERE id=1").fetchone()[0],
+                "application": db.execute("SELECT status FROM applications WHERE id=14").fetchone()[0],
+            }
+
+    DECLINED = {"orders": 1, "milestones": 1, "attempts": [(1, "failed")], "holds": [],
+                "job": "open", "application": "pending"}
+
+    def test_the_same_hire_works_after_a_declined_card(self):
+        status, result = self._hire_with_processor_error("CardError")
+        self.assertEqual(status, 402, result)
+        self.assertEqual(self._hire_rows(), self.DECLINED)
+
+        status, result = self.hire_job_one()
+        self.assertEqual(status, 201, result)
+        self.assertNotIn("idempotent_replay", result)
+        self.assertEqual(self._hire_rows(), {
+            "orders": 1, "milestones": 1, "attempts": [(1, "failed"), (2, "committed")], "holds": ["held"],
+            "job": "hired", "application": "accepted"})
+        first, second = (call.kwargs for call in self.payment_create.call_args_list)
+        self.assertEqual((first["amount"], second["amount"]), (2600, 2600))
+        self.assertNotEqual(first["idempotency_key"], second["idempotency_key"])
+
+        status, replay = self.hire_job_one()
+        self.assertEqual(status, 200, replay)
+        self.assertEqual(self.payment_create.call_count, 2)
+
+    def test_a_card_can_be_declined_more_than_once(self):
+        for number in (1, 2, 3):
+            status, result = self._hire_with_processor_error("CardError")
+            self.assertEqual(status, 402, result)
+            self.assertEqual(self._hire_rows()["attempts"], [(n, "failed") for n in range(1, number + 1)])
+        status, result = self.hire_job_one()
+        self.assertEqual(status, 201, result)
+        self.assertEqual(self._hire_rows()["holds"], ["held"])
+
+    def test_an_unclear_outcome_is_never_charged_again(self):
+        status, result = self._hire_with_processor_error("APIConnectionError")
+        self.assertEqual(status, 409, result)
+        before = self._hire_rows()
+        self.assertEqual(before["attempts"], [(1, "unknown")])
+        status, result = self.hire_job_one()
+        self.assertEqual(status, 409, result)
+        self.assertEqual(self.payment_create.call_count, 1)
+        self.assertEqual(self._hire_rows(), before)
+
+    def _refused_after_decline(self, sql=None, payload=None, expected=409):
+        self._hire_with_processor_error("CardError")
+        if sql:
+            with self.api.get_db() as db:
+                db.execute(sql)
+                db.commit()
+        calls = self.payment_create.call_count
+        status, result = self.request("POST", "/jobs/1/hire", payload=payload) if payload else self.hire_job_one()
+        self.assertEqual(status, expected, result)
+        self.assertEqual(self.payment_create.call_count, calls)
+        rows = self._hire_rows()
+        self.assertEqual((rows["orders"], rows["attempts"], rows["holds"]), (1, [(1, "failed")], []))
+
+    def test_retry_with_another_worker_is_not_charged(self):
+        self._refused_after_decline(payload={
+            "application_id": 16, "milestones": [{"description": "Delivery", "amount": 25}]})
+
+    def test_retry_with_a_changed_budget_is_not_charged(self):
+        self._refused_after_decline("UPDATE jobs SET budget_amount=30 WHERE id=1")
+
+    def test_retry_with_a_changed_fee_is_not_charged(self):
+        self._refused_after_decline("UPDATE jobs SET category='gpu_work' WHERE id=1")
+
+    def test_retry_after_the_worker_changed_payout_account_is_not_charged(self):
+        self._refused_after_decline("UPDATE worker_profiles SET payout_account_id='acct_replaced' WHERE user_id=1")
+
+    def test_retry_for_a_suspended_worker_is_not_charged(self):
+        self._refused_after_decline("UPDATE users SET is_suspended=1 WHERE id=1")
+
+    def test_retry_on_a_canceled_job_is_not_charged(self):
+        self._refused_after_decline("UPDATE jobs SET status='canceled' WHERE id=1")
+
+    def test_retry_without_a_card_is_not_charged(self):
+        self._refused_after_decline("UPDATE employer_profiles SET payment_method_id=NULL WHERE user_id=2", expected=402)
+
+    def test_retry_waits_while_hiring_is_paused(self):
+        self._hire_with_processor_error("CardError")
+        self.api.JOB_HIRING_ENABLED = False
+        status, result = self.hire_job_one()
+        self.assertEqual(status, 503, result)
+        self.assertEqual(self.payment_create.call_count, 1)
+
+    def _write(self, sql):
+        writer = sqlite3.connect(self.api._get_db_path())
+        try:
+            writer.execute(sql)
+            writer.commit()
+        finally:
+            writer.close()
+
+    def _assert_retry_left_uncharged(self, outcome):
+        self.assertEqual(outcome[0], 409, outcome[1])
+        self.assertEqual(self.payment_create.call_count, 1)
+        rows = self._hire_rows()
+        self.assertEqual((rows["attempts"], rows["holds"]), ([(1, "failed")], []))
+
+    def test_job_edited_just_before_the_retry_is_not_charged(self):
+        for change in ("budget_amount=30", "budget_type='hourly'"):
+            with self.subTest(change=change):
+                self.tearDown()
+                self.setUp()
+                self._hire_with_processor_error("CardError")
+                real, changed = self.api._job_hire_new_operation_snapshot, []
+
+                def edit_first(*args):
+                    if not changed:
+                        changed.append(True)
+                        self._write(f"UPDATE jobs SET {change} WHERE id=1")
+                    return real(*args)
+
+                with mock.patch.object(self.api, "_job_hire_new_operation_snapshot", edit_first):
+                    self._assert_retry_left_uncharged(self.hire_job_one())
+                self.assertTrue(changed)
+
+    def test_order_changed_during_the_payout_lookup_is_not_charged(self):
+        for change in ("status='canceled'", "hire_payout_account_id='acct_other'"):
+            with self.subTest(change=change):
+                self.tearDown()
+                self.setUp()
+                self._hire_with_processor_error("CardError")
+
+                def change_then_ready(account_id):
+                    self._write(f"UPDATE orders SET {change} WHERE job_id=1")
+                    return fixtures.ready_connect_account(account_id)
+
+                self.set_account_retrieve(change_then_ready)
+                self._assert_retry_left_uncharged(self.hire_job_one())
+
+    def test_hire_finished_in_another_tab_during_the_lookup_is_not_charged_twice(self):
+        self._hire_with_processor_error("CardError")
+        other = []
+
+        def finish_elsewhere(account_id):
+            if not other:
+                other.append(None)
+                other[0] = self.hire_job_one()[0]
+            return fixtures.ready_connect_account(account_id)
+
+        self.set_account_retrieve(finish_elsewhere)
+        status, result = self.hire_job_one()
+        self.assertEqual(other, [201])
+        self.assertIn(status, (200, 201), result)
+        self.assertEqual(self.payment_create.call_count, 2)
+        self.assertEqual(self._hire_rows()["holds"], ["held"])
+
+    def test_two_retries_at_once_charge_once(self):
+        self._hire_with_processor_error("CardError")
+        works, second = self.payment_create.side_effect, []
+
+        def retry_during_the_charge(**kwargs):
+            self.payment_create.side_effect = works
+            second.append(self.hire_job_one()[0])
+            return works(**kwargs)
+
+        self.payment_create.side_effect = retry_during_the_charge
+        status, result = self.hire_job_one()
+        self.assertEqual(status, 201, result)
+        self.assertEqual(second, [409])
+        self.assertEqual(self.payment_create.call_count, 2)
+        self.assertEqual(self._hire_rows()["attempts"], [(1, "failed"), (2, "committed")])
+        self.assertEqual(self._hire_rows()["holds"], ["held"])
+
     # ── applicant list tells the buyer who can actually be hired ──────────
     def test_applicant_list_exposes_payout_ready_boolean_without_account_details(self):
         with self.api.get_db() as db:

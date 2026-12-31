@@ -7797,6 +7797,10 @@ class FundingConflict(ValueError):
     """A stable operation key was reused with different authoritative inputs."""
 
 
+class JobHireNotCharged(FundingConflict):
+    """Every try to fund this hire was a definite processor refusal; the same hire may be charged again."""
+
+
 class FundingReconciliationRequired(ValueError):
     """The processor outcome is ambiguous; another charge must not be attempted."""
 
@@ -9961,6 +9965,8 @@ def _recover_fixed_job_hire_after_funding_commit_owned(
     holds = db.execute(
         "SELECT * FROM escrow_holds WHERE order_id=? ORDER BY id", [order["id"]]
     ).fetchall()
+    if _job_hire_was_never_charged(db, order["id"]):
+        raise JobHireNotCharged("The earlier card payment for this hire did not go through.")
     if len(holds) != 1:
         raise FundingConflict("Job-hire recovery requires exactly one committed escrow hold.")
     hold = holds[0]
@@ -10221,6 +10227,82 @@ def _job_hire_snapshot_unchanged(before, after):
         all(before[key] == after[key] for key in stable)
         and after["job_status"] in ("open", "reviewing")
         and after["application_status"] in ("pending", "shortlisted")
+    )
+
+
+def _job_hire_was_never_charged(db, order_id):
+    """True only when each funding attempt is a definite, uncontested refusal and nothing was held."""
+    attempts = db.execute(
+        "SELECT status,error_code FROM funding_attempts WHERE order_id=?", [order_id]
+    ).fetchall()
+    return (
+        bool(attempts)
+        and all(
+            attempt["status"] == "failed"
+            and attempt["error_code"] not in MANUAL_REVIEW_FUNDING_ERROR_CODES
+            for attempt in attempts
+        )
+        and not db.execute("SELECT 1 FROM escrow_holds WHERE order_id=? LIMIT 1", [order_id]).fetchone()
+        and not db.execute(
+            """SELECT 1 FROM milestones WHERE order_id=?
+                 AND (status<>'pending' OR escrow_payment_id IS NOT NULL) LIMIT 1""",
+            [order_id],
+        ).fetchone()
+    )
+
+
+def _charge_declined_job_hire_again(db, user, job, application, order, body):
+    """Fund the same order with the next numbered attempt. Same worker, terms and fee, checked before any charge."""
+    snapshot = _job_hire_new_operation_snapshot(db, job["id"], application["id"])
+    problem = _job_hire_worker_ineligibility(snapshot)
+    if db.in_transaction:
+        db.commit()
+    if problem:
+        raise FundingConflict(problem)
+    # Live lookup without the writer lock; everything it relied on is read again under it.
+    if not _job_hire_worker_payout_ready(db, application["worker_id"], snapshot["payout_account_id"]):
+        raise FundingConflict("This worker hasn't finished payout setup, so they can't be hired yet.")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        fresh = _job_hire_new_operation_snapshot(db, job["id"], application["id"])
+        fresh_job = db.execute("SELECT * FROM jobs WHERE id=?", [job["id"]]).fetchone()
+        fresh_application = db.execute(
+            "SELECT * FROM applications WHERE id=? AND job_id=?", [application["id"], job["id"]]
+        ).fetchone()
+        fresh_order = db.execute("SELECT * FROM orders WHERE id=? AND job_id=?", [order["id"], job["id"]]).fetchone()
+        if fresh_job is None or fresh_application is None or fresh_order is None:
+            raise FundingConflict("This hire changed since the first try. Refresh and check it before you hire.")
+        try:
+            # Every durable term again, now under the writer that also records the new attempt.
+            # It returns when another request finished this hire in the meantime.
+            return _recover_fixed_job_hire_after_funding_commit_owned(
+                db, user, fresh_job, fresh_application, fresh_order, body
+            )
+        except JobHireNotCharged:
+            pass
+        if (
+            not _job_hire_snapshot_unchanged(snapshot, fresh)
+            or fresh["payout_account_id"] != fresh_order["hire_payout_account_id"]
+            or fee_policy_for_category(fresh_job["category"]) != order_fee_policy(db, order["id"])
+        ):
+            raise FundingConflict("This hire changed since the first try. Refresh and check it before you hire.")
+        problem = hire_total_problem(fresh_job, body)
+        if problem:
+            raise FundingConflict(problem[0])
+        first = db.execute(
+            "SELECT id,amount FROM milestones WHERE order_id=? ORDER BY sequence,id LIMIT 1", [order["id"]]
+        ).fetchone()
+        _, mode = fund_escrow_stripe(
+            db, user["id"], first["amount"], order["id"], first["id"],
+            f"Escrow for job {job['id']} application {application['id']} milestone 1",
+            funding_identity=f"milestone:{first['id']}",
+        )
+    except Exception:
+        if db.in_transaction:
+            db.rollback()
+        raise
+    return _recover_fixed_job_hire_after_funding_commit(
+        db, user, job, application, order, body, funding_mode=mode, audit_action="hire_worker"
     )
 
 
@@ -13188,6 +13270,18 @@ def _handle_routes(db):
                 recovered = _recover_fixed_job_hire_after_funding_commit(
                     db, user, job, app, existing_job_hire, body
                 )
+            except JobHireNotCharged:
+                if not JOB_HIRING_ENABLED:
+                    return error_response("New job hiring is temporarily paused while payment safeguards are finalized", 503)
+                if not employer_has_payment_setup(db, user['id']):
+                    return error_response("You must set up a payment method before hiring. Use /payments/setup-employer.", 402)
+                try:
+                    hired = _charge_declined_job_hire_again(db, user, job, app, existing_job_hire, body)
+                except ValueError as exc:
+                    return funding_error_response(exc)
+                hired.pop("idempotent_replay", None)
+                hired.pop("funding_mode", None)
+                return json_response(hired, 201)
             except (FundingPaymentFailed, FundingConflict, FundingReconciliationRequired) as exc:
                 return funding_error_response(exc)
             return json_response(recovered, 200)
