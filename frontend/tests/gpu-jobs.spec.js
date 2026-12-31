@@ -160,3 +160,10 @@ for (const [category, price, total] of [
     expect(evidence.mutations).toEqual([]);
   });
 }
+
+test('terms say when the GPU fee is higher and when it is lower', async ({ page }) => {
+  await isolate(page, false);
+  await page.goto('/#/terms');
+  await expect(page.locator('.legal-page')).toContainText('GPU work has its own fee instead: 3.25% of the listed payout plus $2.63, which covers our estimated payment costs only. '
+    + 'On jobs under about $350 this fee is higher than our usual fee; on larger jobs it is lower. The total is shown before you pay.');
+});
