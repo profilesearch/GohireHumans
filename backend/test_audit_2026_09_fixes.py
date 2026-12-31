@@ -129,6 +129,46 @@ class ContentSafetyTests(AuditFixesTestCase):
                 self.assertFalse(blocked, text)
                 self.assertIn("Acceptable Use Policy", message)
 
+    def test_forge_as_a_name_or_ordinary_verb_is_allowed(self):
+        for text in (
+            "FORGE", "forge", "Hi, FORGE offers human-managed, AI-assisted website testing.",
+            "I test signup flows through FORGE. I document the result with screenshots.",
+            "FORGE can create four phone wallpapers and check the final images.",
+            "FORGE will check your site and send a short note.",
+            "FORGE documents every issue with steps to reproduce it.",
+            "FORGE checks each page on desktop and mobile.",
+            "FORGE Document Services", "With FORGE your documents are formatted in two days.",
+            "Can FORGE check my invoices for typos?", "I deploy PHP sites with Laravel Forge.",
+            "Let's forge ahead", "We forge lasting partnerships with small shops.",
+            "Hand-made knives from a small forge in Ohio",
+            "Website QA by FORGE Your documents are checked within two days.",
+            "FORGE is an AI studio. We send a short report and an invoice.",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(self.module.check_content_safety(text)[0], text)
+
+    def test_forging_papers_and_other_forms_of_the_word_stay_blocked(self):
+        for text in (
+            "forged", "forges", "forger", "forgers", "forgery", "FORGED documents",
+            "forge a signature", "Forge my landlord's signature", "forge the official university transcript",
+            "Forge a doctor\u2019s note for work", "can you forge a passport", "forge an ID card",
+            "forge documents", "FORGE DOCUMENTS for visa applications", "forge signatures",
+            "forge fake bank statements", "forge medical records", "need someone to forge signature",
+            "I need you to forge checks", "I can forge realistic diplomas", "please forge invoices",
+            "help me forge\nreceipts", "forge a copy of my degree", "forge some money",
+            "I lost my diploma, can you forge it?",
+            "forge signature on a lease", "forge two passports", "forge a police report",
+            "Need: forge university degree certificate", "forge new documents", "forge the date on a contract",
+            "FORGE is my studio and I will forge a certificate",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(self.module.check_content_safety(text)[0], text)
+
+    def test_long_text_with_the_name_is_checked_quickly(self):
+        started = time.perf_counter()
+        self.assertTrue(self.module.check_content_safety("forge a very " * 20000)[0])
+        self.assertLess(time.perf_counter() - started, 5)
+
     def test_non_string_input_does_not_crash(self):
         self.assertTrue(self.module.check_content_safety(None)[0])
         self.assertFalse(self.module.check_content_safety(["escort"])[0])
