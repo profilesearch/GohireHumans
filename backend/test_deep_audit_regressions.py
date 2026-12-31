@@ -4015,8 +4015,8 @@ class FrontendStaticRegressionTests(unittest.TestCase):
         for required in [
             "Hiring temporarily paused",
             "async function handleHire(jobId, applicationId, budgetType, budgetAmount, category)",
-            "confirmHire(${jobId},${applicationId})",
-            "async function confirmHire(jobId, applicationId)",
+            "confirmHire(${jobId},${applicationId},${jsArg(category)})",
+            "async function confirmHire(jobId, applicationId, category)",
             "confirmHourlyHire(${jobId},${applicationId})",
             "async function confirmHourlyHire(jobId, applicationId)",
             "body: { application_id: applicationId, weekly_hour_cap: weeklyCap }",

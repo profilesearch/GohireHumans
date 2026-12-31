@@ -68,7 +68,10 @@ for (const signedIn of [true, false]) {
       const fee = page.locator('#job-fee-gpu');
       await expect(fee).toContainText('3.25% + $2.63. It covers payment costs only');
       await page.fill('input[name="budget_amount"]', '100');
-      await expect(fee).toContainText('the fee is $5.88 and you pay $105.88');
+      await expect(fee).toContainText("the fee is $5.88 and you pay $105.88. That's $1.88 more than our usual fee.");
+      await page.fill('input[name="budget_amount"]', '1000');
+      await expect(fee).toContainText("you pay $1035.13. That's $4.87 less than our usual fee.");
+      await expect(page.locator('select[name="category"] option:checked')).toHaveText('GPU Work');
       await expect(page.locator('#job-fee-usual')).toBeHidden();
       await page.selectOption('select[name="category"]', 'testing');
       await expect(fee).toBeHidden();

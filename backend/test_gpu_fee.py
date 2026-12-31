@@ -68,6 +68,12 @@ class GpuFeeTests(unittest.TestCase):
             cost = 0.029 * (cents + fee) + 30 + 200 + 0.0025 * cents + 25
             self.assertTrue(-0.5 <= fee - cost <= 7, (cents, fee, cost))
 
+    def test_usual_fee_fingerprint_is_the_one_paid_orders_were_stored_with(self):
+        # Computed by the code live before GPU fees existed; a change here would strand paid orders.
+        self.assertEqual(self.api.funding_request_fingerprint(
+            "milestone:7", 2, 5, 7, self.api.buyer_charge_breakdown_cents(25)),
+            "7787089351066fd7386dac8c3fceb537df3f14ec2e7b2b110d1a889622684832")
+
     # Hiring for a job
     def test_small_gpu_job_charges_the_gpu_fee_and_pays_the_worker_in_full(self):
         self.gpu_job(25)

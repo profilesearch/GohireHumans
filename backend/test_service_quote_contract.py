@@ -185,7 +185,7 @@ class ServiceQuoteContractTests(unittest.TestCase):
         with self.api.get_db() as db:
             service = db.execute('SELECT * FROM services WHERE id=1').fetchone()
         self.assertNotEqual(first, self.api.service_quote(service, 3, {'amount': '25.55'})['quote_token'])
-        with mock.patch.object(self.api, 'PLATFORM_FEE_BPS', self.api.PLATFORM_FEE_BPS + 1):
+        with mock.patch.dict(self.api.FEE_POLICIES[self.api.STANDARD_FEE_POLICY], platform_bps=101):
             self.assertNotEqual(first, self.quote(amount='25.55')['quote_token'])
         with self.api.get_db() as db:
             db.execute("UPDATE services SET pricing_type='hourly',hourly_rate=0.01 WHERE id=1")

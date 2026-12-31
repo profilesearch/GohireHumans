@@ -1684,7 +1684,7 @@ async function loadCategories() {
   function normalize(list) {
     return list.map(c => {
       if (typeof c === 'string') {
-        return { slug: c, name: c.replace(/_/g,' ').replace(/\b\w/g, l => l.toUpperCase()) };
+        return { slug: c, name: formatCategory(c) };
       }
       return c;
     });
@@ -3305,9 +3305,10 @@ function updateJobFee() {
   const gpu = document.getElementById('job-category').value === GPU_CATEGORY;
   document.getElementById('job-fee-usual').hidden = gpu;
   line.hidden = !gpu;
-  const fee = hireFeeBreakdown(document.getElementById('jobBudgetAmount').value, GPU_CATEGORY);
+  const budget = document.getElementById('jobBudgetAmount').value;
+  const fee = hireFeeBreakdown(budget, GPU_CATEGORY), extra = Math.round((fee.total - hireFeeBreakdown(budget).total) * 100) / 100;
   line.textContent = `GPU jobs have their own fee: ${GPU_FEE_TEXT}. It covers payment costs only, and the worker gets your full budget. `
-    + (fee.base > 0 ? `If you hire at $${fee.base.toFixed(2)}, the fee is $${fee.processingFee.toFixed(2)} and you pay $${fee.total.toFixed(2)}.` : 'Enter a budget to see your total.');
+    + (fee.base > 0 ? `If you hire at $${fee.base.toFixed(2)}, the fee is $${fee.processingFee.toFixed(2)} and you pay $${fee.total.toFixed(2)}.${extra ? ` That's $${Math.abs(extra).toFixed(2)} ${extra < 0 ? 'less' : 'more'} than our usual fee.` : ''}` : 'Enter a budget to see your total.');
 }
 
 function toggleLocationDetail() {
