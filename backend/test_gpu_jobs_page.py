@@ -12,12 +12,12 @@ from test_task_demand_pages import FRONTEND, Page
 SOURCE = (FRONTEND / "hire/gpu-jobs.html")
 NEEDS = {
     "video_editing": ("Program and exact version:", "Link to the project files", "Number of frames:",
-                      "Resolution", "Output format:", "First check: one finished frame"),
-    "machine_learning": ("Base model and its licence:", "Link to the training data", "I may use this data because:",
-                         "File to send back", "How I will judge it", "First check: results from a short trial run"),
+                      "Resolution", "Output format:", "First check: deliver one finished frame"),
+    "machine_learning": ("Base model and its license:", "Link to the training data", "I may use this data because:",
+                         "File to send back", "How I will judge it", "First check: deliver the results of a short trial run"),
     "transcription": ("Hours of audio:", "Languages:", "Number of speakers:", "Link to the recordings",
                       "I may share these recordings because:", "Output format", "How accurate it must be, and who checks it:",
-                      "First check: the first ten minutes"),
+                      "First check: deliver the first ten minutes"),
 }
 EVERY = ("anyone can open this link", "In your application, tell me", "graphics card and its memory",
          "Delete my files")

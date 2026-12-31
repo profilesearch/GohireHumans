@@ -65,7 +65,7 @@ PAGES = {
         "briefs": True,
         "must": ("nobody had listed graphics card work here yet", "no file upload and no private messages",
                  "Anyone can open a link in a public post", "medical", "client", "passwords",
-                 "Sexual or misleading", "Pirated", "the right to share", "licence",
+                 "Sexual or misleading", "Pirated", "the right to share", "license",
                  "Don't run programs or scripts from a buyer", "Delete the buyer's files",
                  "say so in your application", "Request Revision"),
     },
