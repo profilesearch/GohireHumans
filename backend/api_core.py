@@ -233,7 +233,7 @@ JOB_HIRING_ENABLED = os.environ.get("GHH_JOB_HIRING_ENABLED", "").strip().lower(
 ADMIN_RELEASE_TO_WORKER_ENABLED = os.environ.get("GHH_ADMIN_RELEASE_TO_WORKER_ENABLED") == "1"
 # US stays the only onboarding country unless explicitly enabled by an operator.
 CONNECT_INTERNATIONAL_ENABLED = os.environ.get("CONNECT_INTERNATIONAL_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
-# Self-serve US-platform cross-border Connect payouts: US, UK, EEA, CA, CH.
+# Self-serve US-platform cross-border Connect payouts: US, UK, EEA, CA, CH, SG.
 # https://docs.stripe.com/connect/cross-border-payouts
 # TODO: Do not add recipient-agreement countries without an official supported
 # US-platform route: Stripe explicitly excludes recipient agreements from
@@ -256,7 +256,7 @@ CONNECT_COUNTRIES = {
     "PL": ("Poland", "full"), "PT": ("Portugal", "full"),
     "RO": ("Romania", "full"), "SK": ("Slovakia", "full"),
     "SI": ("Slovenia", "full"), "ES": ("Spain", "full"),
-    "SE": ("Sweden", "full"),
+    "SE": ("Sweden", "full"), "SG": ("Singapore", "full"),
 }
 
 def connect_countries():
