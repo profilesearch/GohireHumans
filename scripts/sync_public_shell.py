@@ -17,6 +17,10 @@ NAV_PATH = FRONTEND / "partials/public-nav.html"
 FOOTER_PATH = FRONTEND / "partials/public-footer.html"
 NAV = NAV_PATH.read_text(encoding="utf-8").strip()
 FOOTER = FOOTER_PATH.read_text(encoding="utf-8").strip()
+# The GPU jobs page has its own fee, so the shared footer's usual-fee sentence needs the exception there.
+GPU_PAGE = FRONTEND / "hire/gpu-jobs.html"
+USUAL_FEE = "buyers pay a 1% platform fee plus a fixed 3% processing charge where checkout is configured."
+GPU_FOOTER = FOOTER.replace(USUAL_FEE, "GPU jobs have their own fee, shown on this page. On other work, " + USUAL_FEE)
 GENERATED_DIRS = {"node_modules", "test-results", "playwright-report", ".git", "dist", "build"}
 RETURN_BRIDGE = FRONTEND / "payments/index.html"  # noindex, no shell, no analytics
 EMAIL_PREFERENCES = FRONTEND / "email-preferences/index.html"  # same: token-only page
@@ -72,14 +76,14 @@ def canonical_nav(current_href: str | None) -> str:
     return ANCHOR_TAG.sub(mark_active, NAV)
 
 
-def transform(text: str) -> str:
+def transform(text: str, footer: str = FOOTER) -> str:
     bounds = balanced_div_bounds(text)
     if bounds:
         start, end = bounds
         current = active_href(text[start:end])
         text = text[:start] + canonical_nav(current) + text[end:]
     if '<footer class="lp-footer"' in text:
-        text = FOOTER_BLOCK.sub(FOOTER, text, count=1)
+        text = FOOTER_BLOCK.sub(footer, text, count=1)
     return text
 
 
@@ -105,7 +109,7 @@ def main() -> int:
         original = path.read_text(encoding="utf-8", errors="strict")
         if NAV_MARKER not in original and '<footer class="lp-footer"' not in original:
             continue
-        updated = transform(original)
+        updated = transform(original, GPU_FOOTER if path == GPU_PAGE else FOOTER)
         if updated != original:
             changed.append(str(path.relative_to(ROOT)))
             if not args.check:

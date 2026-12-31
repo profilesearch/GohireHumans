@@ -80,7 +80,7 @@ For scoping a first order, not a record of completed customer work:
 - Human voice over: https://www.gohirehumans.com/hire/voice-over.html
 - Subtitles and captions: https://www.gohirehumans.com/hire/subtitles-captions.html
 - Short phone videos: https://www.gohirehumans.com/hire/short-video-creators.html
-- GPU jobs (new; finished rendering, model training or transcription, not GPU rental): https://www.gohirehumans.com/hire/gpu-jobs.html
+- GPU jobs (new; finished rendering, model training or transcription, not GPU rental; own fee of 3.25% plus $2.63, set to cover payment costs only): https://www.gohirehumans.com/hire/gpu-jobs.html
 
 ## High-Intent Use Case Pages
 

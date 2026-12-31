@@ -4014,7 +4014,7 @@ class FrontendStaticRegressionTests(unittest.TestCase):
         frontend = (REPO_ROOT / "frontend/index.html").read_text(encoding="utf-8")
         for required in [
             "Hiring temporarily paused",
-            "async function handleHire(jobId, applicationId, budgetType, budgetAmount)",
+            "async function handleHire(jobId, applicationId, budgetType, budgetAmount, category)",
             "confirmHire(${jobId},${applicationId})",
             "async function confirmHire(jobId, applicationId)",
             "confirmHourlyHire(${jobId},${applicationId})",

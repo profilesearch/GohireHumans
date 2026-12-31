@@ -11,11 +11,11 @@ from test_task_demand_pages import FRONTEND, Page
 
 SOURCE = (FRONTEND / "hire/gpu-jobs.html")
 NEEDS = {
-    "video_editing": ("Program and exact version:", "Link to the project files", "Number of frames:",
+    "GPU job: render my 3D animation": ("Program and exact version:", "Link to the project files", "Number of frames:",
                       "Resolution", "Output format:", "First check: deliver one finished frame"),
-    "machine_learning": ("Base model and its license:", "Link to the training data", "I may use this data because:",
+    "GPU job: train an AI model on my data": ("Base model and its license:", "Link to the training data", "I may use this data because:",
                          "File to send back", "How I will judge it", "First check: deliver the results of a short trial run"),
-    "transcription": ("Hours of audio:", "Languages:", "Number of speakers:", "Link to the recordings",
+    "GPU job: transcribe my audio recordings": ("Hours of audio:", "Languages:", "Number of speakers:", "Link to the recordings",
                       "I may share these recordings because:", "Output format", "How accurate it must be, and who checks it:",
                       "First check: deliver the first ten minutes"),
 }
@@ -32,19 +32,20 @@ class GpuJobsPageTests(unittest.TestCase):
             fragment = urlsplit(anchor["href"]).fragment
             if fragment.startswith("/post-job?draft_title="):
                 query = {k: v[0] for k, v in parse_qs(fragment.partition("?")[2]).items()}
-                cls.drafts[query["draft_category"]] = query
+                cls.drafts[query["draft_title"]] = query
 
     def test_each_job_type_asks_for_what_the_job_needs(self):
         self.assertEqual(set(self.drafts), set(NEEDS))
-        for category, needs in NEEDS.items():
+        for title, needs in NEEDS.items():
             for phrase in needs + EVERY:
-                with self.subTest(category=category, phrase=phrase):
-                    self.assertIn(phrase, self.drafts[category]["draft_description"])
+                with self.subTest(title=title, phrase=phrase):
+                    self.assertIn(phrase, self.drafts[title]["draft_description"])
 
     def test_the_job_form_accepts_every_draft(self):
-        for category, draft in self.drafts.items():
-            with self.subTest(category=category):
-                self.assertIn(category, api_core.VALID_CATEGORIES)
+        for title, draft in self.drafts.items():
+            with self.subTest(title=title):
+                # The category decides the fee, so every draft must carry it.
+                self.assertEqual(draft["draft_category"], api_core.GPU_CATEGORY)
                 self.assertTrue(draft["draft_title"].startswith("GPU job: "))  # one word finds them all in search
                 self.assertLessEqual(len(draft["draft_title"]), 100)
                 self.assertNotIn("draft_budget", draft)  # the buyer sets the price
@@ -55,7 +56,14 @@ class GpuJobsPageTests(unittest.TestCase):
 
     def test_no_price_or_unsupported_claim(self):
         main = self.source[self.source.index("<main"):self.source.index("</main>")]
-        self.assertNotIn("$", main)
+        # Dollar figures are the fee and its worked examples, never a suggested price.
+        examples = re.findall(r"<tr><td>\$([\d,]+)</td><td>\$([\d.]+)</td><td>\$([\d,.]+)</td></tr>", main)
+        self.assertEqual(len(examples), 4)
+        for payout, fee, total in examples:
+            charge = api_core.buyer_charge_breakdown_cents(int(payout.replace(",", "")), api_core.GPU_FEE_POLICY)
+            self.assertEqual((round(float(fee) * 100), round(float(total.replace(",", "")) * 100)),
+                             (charge["processing_fee_cents"], charge["total_cents"]))
+        self.assertEqual(set(re.findall(r"\$[\d.,]*\d", re.sub(r"<table.*?</table>", "", main, flags=re.S))), {"$2.63", "$350"})
         self.assertIsNone(re.search(r"\b(?:hundreds|thousands|dozens) of\b|\bper hour\b|\brated\b", main, re.I))
         for phrase in ("You don't rent a computer by the hour", "Nobody else gets access to your computer"):
             self.assertIn(phrase, main)

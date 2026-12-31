@@ -84,6 +84,20 @@ test('authoritative hourly cents and explicit notes are the confirmed command', 
   expect(e.external.filter(u => /analytics|googletagmanager/.test(u))).toEqual([]);
 });
 
+test('GPU service checkout shows its own fee as covering payment costs only', async ({ page }) => {
+  const gpu = { base_amount_cents: 10000, processing_fee_cents: 588, platform_fee_cents: 0, total_charge_cents: 10588, fee_policy_version: 'gpu-cost-recovery-v1' };
+  const e = await fixture(page, { type: 'fixed', onQuote: ({ send }) => send({ ...quote, ...gpu, pricing_type: 'fixed', hours: null }) });
+  await review(page);
+  const modal = page.locator('[data-service-checkout]');
+  await expect(modal).toContainText('GPU job fee (3.25% + $2.63)');
+  await expect(modal).toContainText('Covers payment costs only');
+  await expect(modal).toContainText('USD $5.88');
+  await expect(modal).toContainText('USD $105.88');
+  await expect(modal).not.toContainText('GoHireHumans fee');
+  await page.getByRole('button', { name: 'Place Order', exact: true }).click();
+  await expect.poll(() => e.bodies.length).toBe(1);
+  expect(e.bodies[0].body.quote_token).toBe(quote.quote_token);
+});
 test('response loss and reload preserve the exact approved payload and quote', async ({ page }, testInfo) => {
   const e = await fixture(page, { onOrder: ({ route, send, evidence }) => evidence.bodies.length === 1 ? route.abort('failed') : send({ id: 93 }, 201) });
   await review(page);

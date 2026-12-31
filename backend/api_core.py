@@ -273,6 +273,19 @@ MAX_MONEY_INPUT_CHARS = 96
 MAX_MONEY_ABS = Decimal("999999.99")
 PLATFORM_FEE_BPS = 100
 PROCESSING_FEE_BPS = 300
+# Buyer fee policies. An order stores the policy it was created under, so moving a listing to
+# another category later never changes a price already agreed. A stored version is permanent:
+# to change a fee, add a new version and keep the old one for the orders that use it.
+STANDARD_FEE_POLICY = "component-half-up-v1"
+GPU_FEE_POLICY = "gpu-cost-recovery-v1"
+GPU_CATEGORY = "gpu_work"
+FEE_POLICIES = {
+    STANDARD_FEE_POLICY: {"platform_bps": PLATFORM_FEE_BPS, "processing_bps": PROCESSING_FEE_BPS,
+                          "processing_fixed_cents": 0},
+    # Estimated cost of one card payment (2.9% + $0.30 of the total) plus one worker payout
+    # ($2 a month per paid worker, 0.25% + $0.25 per payout). No platform fee.
+    GPU_FEE_POLICY: {"platform_bps": 0, "processing_bps": 325, "processing_fixed_cents": 263},
+}
 
 
 
@@ -1775,7 +1788,8 @@ def _init_db_connection_steps(db):
         revision_requested_at TEXT,
         created_at TEXT DEFAULT (datetime('now')),
         updated_at TEXT DEFAULT (datetime('now')),
-        completed_at TEXT
+        completed_at TEXT,
+        fee_policy_version TEXT
     );
 
     CREATE TABLE IF NOT EXISTS milestones (
@@ -2041,6 +2055,7 @@ def _init_db_connection_steps(db):
         ("orders", "creation_idempotency_key", "ALTER TABLE orders ADD COLUMN creation_idempotency_key TEXT"),
         ("orders", "creation_request_fingerprint", "ALTER TABLE orders ADD COLUMN creation_request_fingerprint TEXT"),
         ("orders", "deadline_at", "ALTER TABLE orders ADD COLUMN deadline_at TEXT"),
+        ("orders", "fee_policy_version", "ALTER TABLE orders ADD COLUMN fee_policy_version TEXT"),
         ("orders", "submitted_at", "ALTER TABLE orders ADD COLUMN submitted_at TEXT"),
         ("orders", "revision_requested_at", "ALTER TABLE orders ADD COLUMN revision_requested_at TEXT"),
         # Payout account proven live-ready before a fixed hire was charged; activation
@@ -3666,7 +3681,7 @@ VALID_CATEGORIES = [
     'phone_call', 'in_person_errand', 'document_signing', 'media_capture',
     'expert_review', 'inspection', 'delivery', 'event_support',
     'notary', 'property_check', 'mystery_shopping', 'transcription',
-    'testing',
+    'testing', 'gpu_work',
     'ai_writing', 'ai_coding', 'ai_image_generation', 'ai_data_analysis',
     'ai_translation', 'ai_voice', 'ai_video', 'ai_chatbot', 'ai_automation',
     'other'
@@ -3996,24 +4011,71 @@ def rounded_product_cents(amount, quantity, field_name="amount"):
 
 def component_fee_cents(base_cents, basis_points):
     """Round a positive fee component half-up, with the UI's one-cent minimum."""
-    if base_cents <= 0:
+    if base_cents <= 0 or basis_points <= 0:
         return 0
     return max(1, (base_cents * basis_points + 5000) // 10000)
 
 
-def buyer_charge_breakdown_cents(amount):
+GPU_FEE_DESCRIPTION = (
+    "GPU work has its own fee instead of 1% plus 3%: 3.25% of the listed payout plus $2.63. It only covers "
+    "our estimated costs of taking the payment and paying the worker. It is higher than the usual fee on jobs "
+    "under about $350 and lower on larger ones. Workers receive the listed payout."
+)
+
+
+def fee_policy_for_category(category):
+    return GPU_FEE_POLICY if category == GPU_CATEGORY else STANDARD_FEE_POLICY
+
+
+def order_fee_policy(db, order_id):
+    """The fee policy frozen on the order; orders from before the column used the standard one."""
+    row = db.execute("SELECT fee_policy_version FROM orders WHERE id=?", [order_id]).fetchone()
+    policy = (row["fee_policy_version"] if row else None) or STANDARD_FEE_POLICY
+    if policy not in FEE_POLICIES:
+        raise FundingReconciliationRequired("Order has an unknown fee policy; reconciliation is required.")
+    return policy
+
+
+def order_platform_fee_cents(db, order_id, amount_cents):
+    return component_fee_cents(amount_cents, FEE_POLICIES[order_fee_policy(db, order_id)]["platform_bps"])
+
+
+def buyer_charge_breakdown_cents(amount, policy=STANDARD_FEE_POLICY):
     """Return the exact component-rounded buyer charge sent to Stripe."""
     base_cents = money_to_cents(amount, "amount")
     if base_cents <= 0:
         raise ValueError("amount must be greater than zero")
-    platform_fee_cents = component_fee_cents(base_cents, PLATFORM_FEE_BPS)
-    processing_fee_cents = component_fee_cents(base_cents, PROCESSING_FEE_BPS)
+    rates = FEE_POLICIES[policy]
+    platform_fee_cents = component_fee_cents(base_cents, rates["platform_bps"])
+    processing_fee_cents = (component_fee_cents(base_cents, rates["processing_bps"])
+                            + rates["processing_fixed_cents"])
     return {
+        "fee_policy_version": policy,
         "base_cents": base_cents,
         "platform_fee_cents": platform_fee_cents,
         "processing_fee_cents": processing_fee_cents,
         "total_cents": base_cents + platform_fee_cents + processing_fee_cents,
     }
+
+
+def gpu_hire_problem(job, body):
+    """GPU jobs have their own fee: charge only a total the buyer has confirmed, as one payment."""
+    if job["category"] != GPU_CATEGORY:
+        return None
+    if len(body.get("milestones") or [1]) != 1:
+        return "GPU jobs are paid as one payment. Send a single milestone for the whole amount."
+    total_cents = buyer_charge_breakdown_cents(job["budget_amount"], GPU_FEE_POLICY)["total_cents"]
+    confirmed = body.get("expected_total_cents")
+    if type(confirmed) is not int or confirmed != total_cents:
+        return (f"GPU jobs have their own fee. The total is ${total_cents // 100}.{total_cents % 100:02d}. Confirm it "
+                f"by sending expected_total_cents={total_cents}, or refresh the page and try again.")
+    return None
+
+
+def gpu_pricing_problem(category, pricing_type):
+    if category == GPU_CATEGORY and pricing_type != "fixed":
+        return "GPU work has one fixed price for the finished result. Hourly and custom prices are not available."
+    return None
 
 
 def synchronize_job_terminal_state(db, order, status="completed"):
@@ -4160,7 +4222,8 @@ def service_quote(service, employer_id, inputs):
         raise ValueError("Unsupported service pricing type")
     if base_cents <= 0:
         raise ValueError("Service price must be positive")
-    charge = buyer_charge_breakdown_cents(f"{base_cents // 100}.{base_cents % 100:02d}")
+    policy = fee_policy_for_category(service.get("category"))
+    charge = buyer_charge_breakdown_cents(f"{base_cents // 100}.{base_cents % 100:02d}", policy)
     result = {
         "service_id": int(service["id"]), "pricing_type": pricing_type,
         "currency": "usd", "hours": hours_text,
@@ -4181,11 +4244,13 @@ def service_quote(service, employer_id, inputs):
             employer_id, service["id"],
             {key: inputs[key] for key in ("hours", "amount") if key in inputs},
         ),
-        "fee_policy": {"version": "component-half-up-v1",
-                       "platform_bps": PLATFORM_FEE_BPS, "processing_bps": PROCESSING_FEE_BPS},
+        "fee_policy": {"version": policy, **{key: value for key, value in FEE_POLICIES[policy].items() if value
+                                             or key != "processing_fixed_cents"}},
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     result["quote_token"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if policy != STANDARD_FEE_POLICY:
+        result["fee_policy_version"] = policy
     return result
 
 
@@ -6701,7 +6766,9 @@ def _validate_live_hold_funding_provenance(db, hold):
         raise FundingReconciliationRequired(
             "Escrow does not have verified live funding provenance; reconciliation is required."
         )
+    fee_policy = order_fee_policy(db, attempt["order_id"])
     charge = {
+        "fee_policy_version": fee_policy,
         "base_cents": attempt["base_amount_cents"],
         "platform_fee_cents": attempt["platform_fee_cents"],
         "processing_fee_cents": attempt["processing_fee_cents"],
@@ -6731,7 +6798,7 @@ def _validate_live_hold_funding_provenance(db, hold):
         and attempt["platform_fee_cents"] == hold["platform_fee_cents"]
         and attempt["processing_fee_cents"] == hold["processing_fee_cents"]
         and attempt["charged_total_cents"] == hold["charged_total_cents"]
-        and hold["fee_policy_version"] == "component-half-up-v1"
+        and hold["fee_policy_version"] == fee_policy
     )
     if not exact_bindings:
         raise FundingReconciliationRequired(
@@ -7323,7 +7390,7 @@ def _commit_payout_release_attempt(db, attempt, joined=False):
             transfer_object,
             release_attempt_id=current["id"],
         )
-        fee = component_fee_cents(current["amount_cents"], PLATFORM_FEE_BPS) / 100
+        fee = order_platform_fee_cents(db, current["order_id"], current["amount_cents"]) / 100
         db.execute(
             "INSERT INTO platform_revenue (order_id,fee_amount,fee_type) VALUES (?,?,?)",
             [current["order_id"], fee, "service_fee"],
@@ -7483,11 +7550,11 @@ def _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id, admin_t
     )
     if mode == "committed":
         _validate_committed_payout_replay(db, attempt)
-        return amount_cents / 100, component_fee_cents(amount_cents, PLATFORM_FEE_BPS) / 100
+        return amount_cents / 100, order_platform_fee_cents(db, hold["order_id"], amount_cents) / 100
     if mode == "processor_succeeded":
         committed = _commit_payout_release_attempt(db, attempt)
         _validate_committed_payout_replay(db, committed)
-        return amount_cents / 100, component_fee_cents(amount_cents, PLATFORM_FEE_BPS) / 100
+        return amount_cents / 100, order_platform_fee_cents(db, hold["order_id"], amount_cents) / 100
 
     try:
         account = retrieve_live_connect_account(attempt["destination_account_id"])
@@ -7590,7 +7657,7 @@ def _release_live_escrow_with_attempt(db, hold, amount_cents, worker_id, admin_t
     succeeded = _record_payout_processor_success(db, attempt, evidence)
     committed = _commit_payout_release_attempt(db, succeeded)
     _validate_committed_payout_replay(db, committed)
-    return amount_cents / 100, component_fee_cents(amount_cents, PLATFORM_FEE_BPS) / 100
+    return amount_cents / 100, order_platform_fee_cents(db, hold["order_id"], amount_cents) / 100
 
 
 def release_escrow_to_worker(db, order_id, milestone_id, amount, worker_id, *, admin_target=None):
@@ -7599,7 +7666,7 @@ def release_escrow_to_worker(db, order_id, milestone_id, amount, worker_id, *, a
         db.commit()
 
     amount_cents = money_to_cents(amount, "escrow amount")
-    fee = component_fee_cents(amount_cents, PLATFORM_FEE_BPS) / 100
+    fee = order_platform_fee_cents(db, order_id, amount_cents) / 100
     worker_payout = amount_cents / 100
     holds = db.execute(
         """SELECT * FROM escrow_holds
@@ -7735,7 +7802,7 @@ def funding_request_fingerprint(operation_key, employer_id, order_id, milestone_
         "charged_total_cents": int(charge["total_cents"]),
         "currency": "usd",
         "employer_id": int(employer_id),
-        "fee_policy_version": "component-half-up-v1",
+        "fee_policy_version": charge.get("fee_policy_version", STANDARD_FEE_POLICY),
         "milestone_id": None if milestone_id is None else int(milestone_id),
         "operation_key": str(operation_key),
         "order_id": int(order_id),
@@ -8394,7 +8461,7 @@ def _commit_funding_attempt(db, attempt, processor_intent_id):
                 and int(existing["processing_fee_cents"]) == int(current["processing_fee_cents"])
                 and existing["charged_total_cents"] is not None
                 and int(existing["charged_total_cents"]) == int(current["charged_total_cents"])
-                and existing["fee_policy_version"] == "component-half-up-v1"
+                and existing["fee_policy_version"] == order_fee_policy(db, current["order_id"])
                 and existing["funding_attempt_id"] is not None
                 and int(existing["funding_attempt_id"]) == int(current["id"])
                 and existing["stripe_payment_intent_id"] == processor_intent_id
@@ -8413,13 +8480,13 @@ def _commit_funding_attempt(db, attempt, processor_intent_id):
                    (order_id, milestone_id, amount, base_amount_cents, platform_fee_cents,
                     processing_fee_cents, charged_total_cents, fee_policy_version,
                     funding_identity, funding_attempt_id, status, stripe_payment_intent_id)
-                   VALUES (?,?,?,?,?,?,?,'component-half-up-v1',?,?,'held',?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,'held',?)""",
                 [
                     current["order_id"], current["milestone_id"],
                     current["base_amount_cents"] / 100, current["base_amount_cents"],
                     current["platform_fee_cents"], current["processing_fee_cents"],
-                    current["charged_total_cents"], current["operation_key"],
-                    current["id"], processor_intent_id,
+                    current["charged_total_cents"], order_fee_policy(db, current["order_id"]),
+                    current["operation_key"], current["id"], processor_intent_id,
                 ],
             )
 
@@ -8531,7 +8598,7 @@ def _settle_committed_milestone_funding(
             )
 
         base_cents = money_to_cents(expected_milestone["amount"], "milestone amount")
-        charge = buyer_charge_breakdown_cents(base_cents / 100)
+        charge = buyer_charge_breakdown_cents(base_cents / 100, order_fee_policy(db, expected_order["id"]))
         operation_key = f"milestone:{expected_milestone['id']}"
         fingerprint = funding_request_fingerprint(
             operation_key,
@@ -8568,7 +8635,7 @@ def _settle_committed_milestone_funding(
             or settlement["attempt_milestone_id"] != expected_milestone["id"]
             or tuple(hold_components) != exact_components
             or tuple(attempt_components) != exact_components
-            or settlement["fee_policy_version"] != "component-half-up-v1"
+            or settlement["fee_policy_version"] != charge["fee_policy_version"]
             or settlement["stripe_payment_intent_id"] != processor_intent_id
             or settlement["attempt_processor_intent_id"] != processor_intent_id
             or settlement["attempt_currency"] != "usd"
@@ -8683,7 +8750,7 @@ def _settle_committed_order_funding(
             )
 
         base_cents = money_to_cents(expected_order["total_amount"], "order total")
-        charge = buyer_charge_breakdown_cents(base_cents / 100)
+        charge = buyer_charge_breakdown_cents(base_cents / 100, order_fee_policy(db, expected_order["id"]))
         fingerprint = funding_request_fingerprint(
             operation_key,
             expected_order["employer_id"],
@@ -8718,7 +8785,7 @@ def _settle_committed_order_funding(
                 settlement["attempt_processing_fee_cents"],
                 settlement["attempt_charged_total_cents"],
             )) != exact_components
-            or settlement["fee_policy_version"] != "component-half-up-v1"
+            or settlement["fee_policy_version"] != charge["fee_policy_version"]
             or settlement["stripe_payment_intent_id"] != processor_intent_id
             or settlement["attempt_processor_intent_id"] != processor_intent_id
             or settlement["attempt_currency"] != "usd"
@@ -9348,7 +9415,7 @@ def fund_escrow_stripe(db, employer_id, amount, order_id, milestone_id=None, des
         "SELECT stripe_customer_id, payment_method_id FROM employer_profiles WHERE user_id=?",
         [employer_id],
     ).fetchone()
-    charge = buyer_charge_breakdown_cents(amount)
+    charge = buyer_charge_breakdown_cents(amount, order_fee_policy(db, order_id))
     if PRODUCTION_MODE and not stripe_configured():
         raise FundingPaymentFailed(
             "Payments are temporarily unavailable because simulated escrow is disabled in production."
@@ -9392,7 +9459,7 @@ def fund_escrow_stripe(db, employer_id, amount, order_id, milestone_id=None, des
             and int(existing_hold["processing_fee_cents"]) == charge["processing_fee_cents"]
             and existing_hold["charged_total_cents"] is not None
             and int(existing_hold["charged_total_cents"]) == charge["total_cents"]
-            and existing_hold["fee_policy_version"] == "component-half-up-v1"
+            and existing_hold["fee_policy_version"] == charge["fee_policy_version"]
             and bool(existing_hold["stripe_payment_intent_id"])
         )
         if same_operation and existing_hold["funding_attempt_id"] is not None:
@@ -9875,7 +9942,7 @@ def _recover_fixed_job_hire_after_funding_commit_owned(
 
     first = milestones[0]
     funding_identity = f"milestone:{first['id']}"
-    charge = buyer_charge_breakdown_cents(requested_cents[0] / 100)
+    charge = buyer_charge_breakdown_cents(requested_cents[0] / 100, order_fee_policy(db, order["id"]))
     expected_funding_fingerprint = funding_request_fingerprint(
         funding_identity, user["id"], order["id"], first["id"], charge
     )
@@ -9899,7 +9966,7 @@ def _recover_fixed_job_hire_after_funding_commit_owned(
         or int(hold["processing_fee_cents"]) != charge["processing_fee_cents"]
         or hold["charged_total_cents"] is None
         or int(hold["charged_total_cents"]) != charge["total_cents"]
-        or hold["fee_policy_version"] != "component-half-up-v1"
+        or hold["fee_policy_version"] != charge["fee_policy_version"]
     ):
         raise FundingConflict("Job-hire escrow provenance requires manual reconciliation.")
     attempt = db.execute(
@@ -11372,7 +11439,13 @@ def _handle_routes(db):
             "fee_rounding": "round each positive component half-up to cents with a one-cent minimum",
             "platform_fee_basis_points": PLATFORM_FEE_BPS,
             "processing_fee_basis_points": PROCESSING_FEE_BPS,
-            "description": "Where checkout is configured, employers pay a 1% platform fee plus a fixed 3% processing charge on the listed payout. Workers receive the listed payout.",
+            "description": "Where checkout is configured, employers pay a 1% platform fee plus a fixed 3% processing charge on the listed payout. Workers receive the listed payout. GPU work has its own fee: see category_fees.",
+            "category_fees": {GPU_CATEGORY: {
+                **FEE_POLICIES[GPU_FEE_POLICY],
+                "example_payout_cents": 10000,
+                "example_total_cents": buyer_charge_breakdown_cents(100, GPU_FEE_POLICY)["total_cents"],
+                "description": GPU_FEE_DESCRIPTION,
+            }},
             "fee_paid_by": "buyer",
             "escrow": False
         })
@@ -12158,6 +12231,9 @@ def _handle_routes(db):
             return error_response(f"Service rejected: {msg}", 422)
 
         pricing_type = body.get("pricing_type", "fixed")
+        problem = gpu_pricing_problem(body['category'], pricing_type)
+        if problem:
+            return error_response(problem, 400)
         delivery_input = body.get("delivery_time_days")
         if pricing_type == 'fixed' and delivery_input is None:
             # Preserve the pre-existing direct-API contract while making new rows
@@ -12311,6 +12387,10 @@ def _handle_routes(db):
                 )
             except ValueError as exc:
                 return error_response(str(exc))
+
+        problem = gpu_pricing_problem(body.get('category', svc['category']), body.get('pricing_type', svc['pricing_type']))
+        if problem:
+            return error_response(problem, 400)
 
         updates = []
         vals = []
@@ -12570,6 +12650,9 @@ def _handle_routes(db):
 
         if body['budget_type'] not in ('fixed', 'hourly'):
             return error_response("budget_type must be fixed or hourly")
+        problem = gpu_pricing_problem(body['category'], body['budget_type'])
+        if problem:
+            return error_response(problem, 400)
         if body['budget_type'] == 'hourly' and not HOURLY_JOB_HIRING_ENABLED:
             return error_response("Only fixed-price jobs can be posted for now; hourly hiring is not available.", 400)
 
@@ -12675,6 +12758,9 @@ def _handle_routes(db):
             return error_response("Invalid category", 400)
         if merged['budget_type'] not in ('fixed', 'hourly'):
             return error_response("budget_type must be fixed or hourly", 400)
+        problem = gpu_pricing_problem(merged['category'], merged['budget_type'])
+        if problem:
+            return error_response(problem, 400)
         if (merged['budget_type'] == 'hourly' and job['budget_type'] != 'hourly'
                 and not HOURLY_JOB_HIRING_ENABLED):
             return error_response("Only fixed-price jobs can be posted for now; hourly hiring is not available.", 400)
@@ -13157,6 +13243,10 @@ def _handle_routes(db):
                 409,
             )
         job = db.execute("SELECT * FROM jobs WHERE id = ?", [job_id]).fetchone()
+        problem = gpu_hire_problem(job, body)
+        if problem:
+            db.rollback()
+            return error_response(problem, 409, code="gpu_total_not_confirmed")
 
         # Create order
         try:
@@ -13164,8 +13254,8 @@ def _handle_routes(db):
                 """INSERT INTO orders
                    (type, job_id, worker_id, employer_id, status, total_amount,
                     creation_idempotency_key, creation_request_fingerprint,
-                    hire_payout_account_id)
-                   VALUES ('job_hire', ?, ?, ?, 'in_progress', ?, ?, ?, ?)""",
+                    hire_payout_account_id, fee_policy_version)
+                   VALUES ('job_hire', ?, ?, ?, 'in_progress', ?, ?, ?, ?, ?)""",
                 [
                     job_id,
                     worker_id,
@@ -13174,6 +13264,7 @@ def _handle_routes(db):
                     hire_operation_key,
                     hire_request_fingerprint,
                     fresh_snapshot["payout_account_id"],
+                    fee_policy_for_category(job["category"]),
                 ]
             )
         except sqlite3.IntegrityError:
@@ -13485,6 +13576,12 @@ def _handle_routes(db):
 
         svc = db.execute(f"""SELECT * FROM services WHERE id = ? AND status = 'active'
             AND EXISTS (SELECT 1 FROM users u WHERE u.id=services.worker_id AND {eligible_account_sql()})""", [service_id]).fetchone()
+        if svc and svc["category"] == GPU_CATEGORY and "quote_token" not in body:
+            db.rollback()
+            return error_response(
+                "GPU work has its own fee. Get a quote (GET /services/{id}/quote) and send its quote_token to "
+                "confirm the total, or order on the website.",
+                409, code="gpu_total_not_confirmed")
         if "quote_token" in body:
             # This branch runs only after the writer-serialized lookup proved no
             # order exists. Never mark an existing operation safe to replace.
@@ -13543,11 +13640,13 @@ def _handle_routes(db):
             cursor = db.execute(
                 """INSERT INTO orders
                    (type, service_id, worker_id, employer_id, status, total_amount,
-                    creation_idempotency_key, creation_request_fingerprint, deadline_at)
-                   VALUES ('service_order', ?, ?, ?, 'pending', ?, ?, ?, ?)""",
+                    creation_idempotency_key, creation_request_fingerprint, deadline_at,
+                    fee_policy_version)
+                   VALUES ('service_order', ?, ?, ?, 'pending', ?, ?, ?, ?, ?)""",
                 [
                     service_id, svc['worker_id'], user['id'], total_amount,
                     creation_idempotency_key, creation_request_fingerprint, deadline_at,
+                    fee_policy_for_category(svc["category"]),
                 ]
             )
         except sqlite3.IntegrityError:
@@ -14062,7 +14161,8 @@ def _handle_routes(db):
                 return error_response("No submitted milestone found", 409)
             recovery = recovery_rows[0]
             try:
-                recovery_charge = buyer_charge_breakdown_cents(recovery["milestone_amount"])
+                recovery_charge = buyer_charge_breakdown_cents(
+                    recovery["milestone_amount"], order_fee_policy(db, order_id))
             except ValueError:
                 db.rollback()
                 return error_response("Committed funding no longer matches milestone amount", 409)
@@ -14078,7 +14178,7 @@ def _handle_routes(db):
                 recovery_charge["platform_fee_cents"],
                 recovery_charge["processing_fee_cents"],
                 recovery_charge["total_cents"],
-                "component-half-up-v1",
+                recovery_charge["fee_policy_version"],
             )
             hold_components = (
                 recovery["hold_base_cents"],
