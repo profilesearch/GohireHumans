@@ -133,6 +133,14 @@ class GpuFeeTests(unittest.TestCase):
         self.assertEqual(self.sql("SELECT COUNT(*) FROM orders")[0][0], 0)
         self.assertEqual(self.hire(500, 52000)[0], 201)
 
+    def test_a_confirmed_total_counts_every_milestone_payment(self):
+        # Each milestone is its own card payment, so its fees round on their own: 2 x $10.93, not $21.84.
+        self.sql("UPDATE jobs SET budget_amount=21 WHERE id=1")
+        parts = [{"amount": 10.5}, {"amount": 10.5}]
+        self.assertEqual(self.hire(21, 2184, milestones=parts)[1]["code"], "total_changed")
+        self.payment_create.assert_not_called()
+        self.assertEqual(self.hire(21, 2186, milestones=parts)[0], 201)
+
     def test_an_order_with_an_unreadable_fee_policy_is_never_charged_or_paid_out(self):
         order = self.hire(25)[1]
         for policy in ("", "gpu-cost-recovery-v9"):

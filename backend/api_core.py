@@ -4071,7 +4071,9 @@ def hire_total_problem(job, body):
                 "gpu_total_not_confirmed")
     if not gpu and "expected_total_cents" not in body:
         return None
-    total_cents = buyer_charge_breakdown_cents(job["budget_amount"], policy)["total_cents"]
+    # Each milestone is its own card payment with its own rounding.
+    amounts = [part["amount"] for part in body.get("milestones") or []] or [job["budget_amount"]]
+    total_cents = sum(buyer_charge_breakdown_cents(amount, policy)["total_cents"] for amount in amounts)
     confirmed = body.get("expected_total_cents")
     if type(confirmed) is int and confirmed == total_cents:
         return None
@@ -9425,11 +9427,11 @@ def fund_escrow_stripe(db, employer_id, amount, order_id, milestone_id=None, des
         "SELECT stripe_customer_id, payment_method_id FROM employer_profiles WHERE user_id=?",
         [employer_id],
     ).fetchone()
-    charge = buyer_charge_breakdown_cents(amount, order_fee_policy(db, order_id))
     if PRODUCTION_MODE and not stripe_configured():
         raise FundingPaymentFailed(
             "Payments are temporarily unavailable because simulated escrow is disabled in production."
         )
+    charge = buyer_charge_breakdown_cents(amount, order_fee_policy(db, order_id))
     if milestone_id is not None:
         canonical_identity = f"milestone:{int(milestone_id)}"
         if funding_identity is not None and funding_identity != canonical_identity:
