@@ -74,6 +74,27 @@ class InternationalPayoutTests(unittest.TestCase):
     def test_gb_full_agreement_requests_both_capabilities(self):
         self.assert_non_us_full_agreement_capabilities('GB')
 
+    def test_sg_full_agreement_requests_both_capabilities(self):
+        self.assert_non_us_full_agreement_capabilities('SG')
+
+    def test_offered_countries_are_exactly_the_reviewed_set(self):
+        # Stripe's cross-border list also has Australia; it stays out until its seller-report duty is reviewed.
+        self.api.CONNECT_INTERNATIONAL_ENABLED = True
+        status, result = self.request('/payments/connect-countries')
+        self.assertEqual(status, 200, result)
+        self.assertEqual({c['code'] for c in result['countries']}, set(
+            'AT BE BG CA CH CY CZ DE DK EE ES FI FR GB GR HR HU IE IT LI LT LU LV MT NL NO PL PT RO SE SG SI SK US'.split()))
+        self.assertEqual({c['agreement'] for c in result['countries']}, {'full'})
+        self.assertIn({'code': 'SG', 'name': 'Singapore', 'agreement': 'full'}, result['countries'])
+
+    def test_mainland_china_and_australia_are_refused_without_stripe_io(self):
+        self.api.CONNECT_INTERNATIONAL_ENABLED = True
+        for country in ('CN', 'AU'):
+            with self.subTest(country=country):
+                status, result = self.request('/payments/setup-worker', 'worker-token', {'country': country})
+                self.assertEqual(status, 400, result)
+        self.assertEqual(self.calls, [])
+
     def test_enabled_us_still_requests_only_transfers_and_keeps_operation_binding(self):
         self.api.CONNECT_INTERNATIONAL_ENABLED = True
         status, result = self.request('/payments/setup-worker', 'worker-token', {'country': 'US'})
