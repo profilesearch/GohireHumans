@@ -142,3 +142,21 @@ for (const [policy, shown, hidden] of [['gpu-cost-recovery-v1', 'GPU job fee (3.
     await expect(summary).toContainText(policy ? '$105.88' : '$104.00');
   });
 }
+
+// The estimate on a service page is the total the server will quote for that category.
+for (const [category, price, total] of [
+  ['gpu_work', 100, '$105.88'], ['testing', 100, '$104.00'], ['gpu_work', 300, '$312.38'], ['testing', 300, '$312.00'], ['gpu_work', 400, '$415.63'], ['testing', 400, '$416.00'],
+]) {
+  test(`service page estimates the right charge for a $${price} ${category} service`, async ({ page }) => {
+    const evidence = await isolate(page, false);
+    await page.goto('/');
+    await page.evaluate(([category, price]) => {
+      api = async path => path === '/services/77' ? { id: 77, title: 'Example service', description: 'Finished files', category, pricing_type: 'fixed', price,
+        delivery_time_days: 3, status: 'active', accepting_orders: true, worker_id: 7, worker_name: 'Example Worker' } : [];
+      location.hash = '#/services/77';
+    }, [category, price]);
+    await expect(page.locator('.svc-order-card')).toContainText(`Estimated charge: ${total}`);
+    expect(evidence.errors).toEqual([]);
+    expect(evidence.mutations).toEqual([]);
+  });
+}

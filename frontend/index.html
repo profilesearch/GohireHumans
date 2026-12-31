@@ -1774,7 +1774,7 @@ function serviceChargeEstimate(svc) {
   if (amount === null) {
     return `<strong>${svc.pricing_type === 'custom' ? 'Custom pricing' : 'Price unavailable'}</strong>`;
   }
-  const fees = hireFeeBreakdown(amount);
+  const fees = hireFeeBreakdown(amount, svc.category);
   return `<div class="text-sm">${hourly ? 'Hourly payout rate' : 'Fixed payout'}</div>
     <div class="svc-price-big">${formatPrice(svc)}</div>
     <div class="text-sm mt-2"><strong>Estimated charge: ${formatUsdAmount(fees.total)}</strong>${hourly ? ' for 1 hour (example, not a cap). Choose hours before confirming' : ''}.
