@@ -39,6 +39,7 @@ PAGES = {
         "must": ("human voice", "WAV", "usage rights", "imitate a real person"),
     },
     "/hire/subtitles-captions.html": {
+        "modified": "2026-12-31",
         "title": "Hire Someone to Add Subtitles and Captions | GoHireHumans",
         "h1": "Hire someone to add subtitles and captions to your videos",
         "categories": {"video_editing", "transcription", "translation"},
@@ -295,6 +296,14 @@ class TaskDemandPageTests(unittest.TestCase):
             with self.subTest(page=path):
                 source = (FRONTEND / path.lstrip("/")).read_text(encoding="utf-8")
                 self.assertEqual(page_problems(path, source, spec, self.categories), [])
+
+    def test_no_page_promises_a_private_way_to_send_files(self):
+        """There is no upload and no message between hire and delivery, and job posts are public."""
+        promise = re.compile(r"\b(?:send|share|upload|attach|provide)\b[^.<>]{0,120}\bafter (?:you hire|hiring)\b|\bprivate links?\b", re.I)
+        for path in sorted(FRONTEND.rglob("*.html")):
+            if not {"node_modules", "test-results", "playwright-report"} & set(path.parts):
+                with self.subTest(page=path.relative_to(FRONTEND).as_posix()):
+                    self.assertIsNone(promise.search(path.read_text(encoding="utf-8")))
 
     def test_titles_and_descriptions_are_unique_across_the_site(self):
         seen = {}
