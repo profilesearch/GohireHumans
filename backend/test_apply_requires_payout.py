@@ -74,6 +74,19 @@ class ApplyRequiresPayoutTests(unittest.TestCase):
         self.assertEqual(self.db_one("SELECT COUNT(*) FROM transactional_email_outbox WHERE notification_type='new_application'")[0], 1)
         self.assertEqual(self.db_one("SELECT COUNT(*) FROM audit_log WHERE action='apply_job'")[0], 1)
 
+    def test_studio_named_forge_can_apply_but_forging_papers_is_refused(self):
+        self.payout("stripe_connect_active", "acct_local_only")
+        before = self.effects()
+        status, body = self.request("POST", "/jobs/7/apply", "tok-1",
+                                    {"cover_message": "I can forge a signature for you."})
+        self.assertEqual(status, 422, body)
+        self.assertIn("Content was not approved", body["error"])
+        self.assertEqual(self.effects(), before, "rejection must not write any domain rows")
+        message = "FORGE offers AI-assisted website testing. I check every result myself."
+        status, body = self.request("POST", "/jobs/7/apply", "tok-1", {"cover_message": message})
+        self.assertEqual(status, 201, body)
+        self.assertEqual(body["cover_message"], message)
+
     def detail(self, token="tok-1"):
         status, body = self.request("GET", "/jobs/7", token)
         self.assertEqual(status, 200, body)

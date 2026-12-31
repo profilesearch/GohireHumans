@@ -3712,6 +3712,37 @@ _BLOCKED_KEYWORD_INFLECTIONS = (
 # "anti-scam training" or "counter-terrorism" name a prohibited topic in order
 # to oppose it; hyphenated negations are not prohibited content.
 _BLOCKED_KEYWORD_NEGATION_GUARD = r"(?<!anti-)(?<!counter-)(?<!non-)"
+# "forge" is also a business name (and a workshop, and "forge ahead"), so the bare
+# word is blocked only as the verb with something that can be faked: "forge a
+# signature", "to forge checks", "forge fake IDs". Its other forms ("forged",
+# "forgery") stay blocked on their own.
+_FAKEABLE = (
+    r"(?:signature|autograph|document|passport|visa|id|licen[cs]e|certificate|certification|"
+    r"credential|diploma|degree|transcript|prescription|permit|contract|deed|lease|invoice|"
+    r"receipt|statement|record|letter|note|pay\s?(?:stub|slip|check)|che(?:ck|que)|bank\s?note|"
+    r"bill|stamp|seal|will|paper|ticket|card|reference|date|(?:police|medical|lab|credit)\s+report)"
+)
+_FAKEABLE_MASS = r"(?:paperwork|handwriting|currency|money|evidence|identity|identities)"
+_FORGE_GAP = (  # up to three words between the verb and the thing, within one clause
+    r"(?:(?!(?:and|or|but|with|for|in|by|at|on|from|through|between|that|which|who|to|is|are)\b)"
+    r"[\w'\u2019-]+\s+){0,3}"
+)
+_FORGE_VERB_PATTERN = (
+    # "forge a/my/the ... signature", but not "with FORGE your documents ..."
+    r"(?<!\bwith )(?<!\bat )(?<!\bthrough )(?<!\bfrom )(?<!\bby )(?<!\bvia )(?<!\busing )"
+    r"\bforge\s+(?:an?|the|my|your|his|her|their|our|some|any|these|those|another)\s+"
+    + _FORGE_GAP + rf"(?:{_FAKEABLE}s?|{_FAKEABLE_MASS})\b"
+    # "to forge checks", "you can forge ...", "please forge ..."
+    r"|\b(?:to|please|me|us|(?:i|we|you|they)(?:['\u2019]ll)?(?:\s+(?:can|could|will|would|also))?)\s+forge\s+"
+    + _FORGE_GAP + rf"(?:{_FAKEABLE}s?|{_FAKEABLE_MASS})\b"
+    # "forge it", "forge documents", "forge fake bank statements", but not "FORGE documents every issue"
+    r"|\bforge\s+(?:signature|(?:signature|passport|visa|id|certificate|diploma|degree|transcript|prescription|receipt)s"
+    rf"|{_FAKEABLE_MASS}|it|them|documents(?!\s+(?:the|each|every|all|any|your|my|our|what|how)\b)"
+    r"|(?:(?:fake|false|real|realistic|convincing|authentic|official|legal|medical|bank|government|tax|id|"
+    r"identity|school|college|university|degree|court|insurance|birth|marriage|immigration|financial|"
+    r"work|employment|vaccin\w+|notari[sz]ed|new|two|three|several|multiple|many|me|us|"
+    rf"driver['\u2019]?s?|doctor['\u2019]?s?)\s+){{1,3}}{_FAKEABLE}s?)\b"
+)
 _CONTENT_NOT_APPROVED_MESSAGE = (
     "Content was not approved. GoHireHumans is a professional marketplace — "
     "please review our Acceptable Use Policy."
@@ -3745,6 +3776,8 @@ def _blocked_keyword_matchers():
                 r"\b" + re.escape(normalized) + doubled
                 + _BLOCKED_KEYWORD_INFLECTIONS + r"\b"
             )
+            if normalized == "forge":
+                pattern = rf"(?:(?!forge\b){pattern}|{_FORGE_VERB_PATTERN})"
         matchers.append((
             normalized,
             re.compile(_BLOCKED_KEYWORD_NEGATION_GUARD + pattern, re.IGNORECASE),
