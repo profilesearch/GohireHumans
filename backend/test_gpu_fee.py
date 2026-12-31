@@ -116,9 +116,31 @@ class GpuFeeTests(unittest.TestCase):
                 self.assertEqual((status, body["code"]), (409, "gpu_total_not_confirmed"))
                 self.assertIn("$28.44", body["error"])
         status, body = self.hire(25, 2844, milestones=[{"amount": 10}, {"amount": 15}])
-        self.assertEqual(status, 409, body)
+        self.assertEqual((status, body["code"]), (409, "gpu_total_not_confirmed"))
+        self.assertIn("one payment", body["error"])
+        status, body = self.hire(25, 2844, milestones=[{"amount": 100}])  # confirmed one amount, sent another
+        self.assertEqual(status, 400, body)
         self.payment_create.assert_not_called()
         self.assertEqual(self.sql("SELECT COUNT(*) FROM orders")[0][0], 0)
+
+    def test_a_confirmed_total_is_binding_after_the_job_leaves_the_gpu_category(self):
+        self.gpu_job(500)
+        self.sql("UPDATE jobs SET category='testing' WHERE id=1")  # changed while the dialog showed $518.88
+        status, body = self.hire(500, 51888)
+        self.assertEqual((status, body["code"]), (409, "total_changed"))
+        self.assertIn("$520.00", body["error"])
+        self.payment_create.assert_not_called()
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders")[0][0], 0)
+        self.assertEqual(self.hire(500, 52000)[0], 201)
+
+    def test_an_order_with_an_unreadable_fee_policy_is_never_charged_or_paid_out(self):
+        order = self.hire(25)[1]
+        for policy in ("", "gpu-cost-recovery-v9"):
+            self.sql("UPDATE orders SET fee_policy_version=? WHERE id=?", [policy, order["id"]])
+            with self.api.get_db() as db, self.assertRaises(self.api.FundingReconciliationRequired):
+                self.api.order_fee_policy(db, order["id"])
+        with self.api.get_db() as db, self.assertRaises(self.api.FundingReconciliationRequired):
+            self.api.order_fee_policy(db, 999)
 
     def test_repeating_a_gpu_hire_never_charges_twice(self):
         self.gpu_job(25)
@@ -177,6 +199,7 @@ class GpuFeeTests(unittest.TestCase):
         self.sql("UPDATE services SET category='testing' WHERE id=1")
         status, replay = self.request("POST", "/services/1/order", payload=body)
         self.assertEqual((status, replay["id"]), (200, order["id"]))
+        self.assertEqual(self.payment_create.call_count, 1)
         (status, done), transfer = self.finish(order["id"])
         self.assertEqual((status, done["worker_payout"], done["platform_fee"]), (200, 100, 0))
         self.assertEqual([call.kwargs["amount"] for call in transfer.call_args_list], [10000])
@@ -200,8 +223,10 @@ class GpuFeeTests(unittest.TestCase):
         self.assertEqual(status, 201, body)
         status, body = self.request("PUT", "/services/1", token="tok-worker", payload={"category": "gpu_work"})
         self.assertEqual(status, 400, body)  # service 1 has custom pricing
+        self.assertIn("one fixed price", body["error"])
         status, body = self.request("PUT", "/jobs/4", payload={"category": "gpu_work"})
         self.assertEqual(status, 400, body)  # job 4 is hourly
+        self.assertIn("one fixed price", body["error"])
 
     def test_public_pricing_names_the_exception(self):
         status, info = self.request("GET", "/pricing/info", token="")

@@ -2039,7 +2039,7 @@ async function handleOrderService(id) {
       body.innerHTML = `<dl class="fee-breakdown">
         ${quoted.hours !== null ? `<div><dt>Hours</dt><dd>${esc(quoted.hours)}</dd></div>` : ''}
         <div><dt>Service amount</dt><dd>${serviceCents(quoted.base_amount_cents)}</dd></div>
-        ${quoted.fee_policy_version ? `<div><dt>GPU job fee (${GPU_FEE_TEXT})<br><small>Covers payment costs only</small></dt><dd>${serviceCents(quoted.processing_fee_cents)}</dd></div>` : `<div><dt>Fixed processing charge</dt><dd>${serviceCents(quoted.processing_fee_cents)}</dd></div>
+        ${quoted.fee_policy_version === GPU_FEE_POLICY ? `<div><dt>GPU job fee (${GPU_FEE_TEXT})<br><small>Covers payment costs only</small></dt><dd>${serviceCents(quoted.processing_fee_cents)}</dd></div>` : `<div><dt>Fixed processing charge</dt><dd>${serviceCents(quoted.processing_fee_cents)}</dd></div>
         <div><dt>GoHireHumans fee</dt><dd>${serviceCents(quoted.platform_fee_cents)}</dd></div>`}
         <div class="fee-breakdown-total"><dt><strong>Total charge</strong></dt><dd><strong>${serviceCents(quoted.total_charge_cents)}</strong></dd></div></dl>
         <p class="modal-section-label">Order notes</p><p class="text-wrap-pre">${esc(command.notes) || 'None'}</p>`;
@@ -3535,7 +3535,7 @@ function feeComponentCents(baseCents, basisPoints) {
 }
 
 // GPU work has its own cost-recovery fee. The server refuses a hire whose confirmed total differs.
-const GPU_CATEGORY = 'gpu_work', GPU_FEE_TEXT = '3.25% + $2.63';
+const GPU_CATEGORY = 'gpu_work', GPU_FEE_POLICY = 'gpu-cost-recovery-v1', GPU_FEE_TEXT = '3.25% + $2.63';
 function hireFeeBreakdown(amount, category) {
   const baseCents = Math.round(Number(amount || 0) * 100);
   const gpu = category === GPU_CATEGORY && baseCents > 0;
@@ -3822,7 +3822,7 @@ async function renderOrderDetail(id) {
             ${isEmployer && !isHourly && hasFundingSummary ? `<dl class="fee-breakdown mt-4">
               ${fundedAmountAvailable ? `<div><dt>Funded to date</dt><dd>$${(fundingSummary.base_cents/100).toFixed(2)}</dd></div>` : `<div><dt class="text-error">Exact historical funded amount unavailable; processor reconciliation required.</dt></div>`}
               ${chargeAmountAvailable ? `
-                ${order.fee_policy_version === 'gpu-cost-recovery-v1' ? `<div><dt>GPU job fee (${GPU_FEE_TEXT})</dt><dd>$${(fundingSummary.processing_fee_cents/100).toFixed(2)}</dd></div>` : `<div><dt>GoHireHumans fee (1%)</dt><dd>$${(fundingSummary.platform_fee_cents/100).toFixed(2)}</dd></div>
+                ${order.fee_policy_version === GPU_FEE_POLICY ? `<div><dt>GPU job fee (${GPU_FEE_TEXT})</dt><dd>$${(fundingSummary.processing_fee_cents/100).toFixed(2)}</dd></div>` : `<div><dt>GoHireHumans fee (1%)</dt><dd>$${(fundingSummary.platform_fee_cents/100).toFixed(2)}</dd></div>
                 <div><dt>Processing (~3%)</dt><dd>$${(fundingSummary.processing_fee_cents/100).toFixed(2)}</dd></div>`}
                 <div class="fee-breakdown-total"><dt>Charged to date</dt><dd>$${(fundingSummary.charged_total_cents/100).toFixed(2)}</dd></div>
               ` : `<div><dt class="text-error">Historical charge total unavailable; processor reconciliation required.</dt></div>`}

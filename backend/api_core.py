@@ -4030,9 +4030,9 @@ def fee_policy_for_category(category):
 def order_fee_policy(db, order_id):
     """The fee policy frozen on the order; orders from before the column used the standard one."""
     row = db.execute("SELECT fee_policy_version FROM orders WHERE id=?", [order_id]).fetchone()
-    policy = (row["fee_policy_version"] if row else None) or STANDARD_FEE_POLICY
+    policy = STANDARD_FEE_POLICY if row and row["fee_policy_version"] is None else row and row["fee_policy_version"]
     if policy not in FEE_POLICIES:
-        raise FundingReconciliationRequired("Order has an unknown fee policy; reconciliation is required.")
+        raise FundingReconciliationRequired("Order is missing or has an unknown fee policy; reconciliation is required.")
     return policy
 
 
@@ -4058,18 +4058,28 @@ def buyer_charge_breakdown_cents(amount, policy=STANDARD_FEE_POLICY):
     }
 
 
-def gpu_hire_problem(job, body):
-    """GPU jobs have their own fee: charge only a total the buyer has confirmed, as one payment."""
-    if job["category"] != GPU_CATEGORY:
+def hire_total_problem(job, body):
+    """(message, code) when the buyer has not confirmed the exact total, else None.
+
+    GPU jobs have their own fee, so their total must be confirmed and paid at once. For any other
+    job a confirmed total is optional, but binding when sent.
+    """
+    policy = fee_policy_for_category(job["category"])
+    gpu = policy == GPU_FEE_POLICY
+    if gpu and len(body.get("milestones") or [1]) != 1:
+        return ("GPU jobs are paid as one payment. Send a single milestone for the whole amount.",
+                "gpu_total_not_confirmed")
+    if not gpu and "expected_total_cents" not in body:
         return None
-    if len(body.get("milestones") or [1]) != 1:
-        return "GPU jobs are paid as one payment. Send a single milestone for the whole amount."
-    total_cents = buyer_charge_breakdown_cents(job["budget_amount"], GPU_FEE_POLICY)["total_cents"]
+    total_cents = buyer_charge_breakdown_cents(job["budget_amount"], policy)["total_cents"]
     confirmed = body.get("expected_total_cents")
-    if type(confirmed) is not int or confirmed != total_cents:
-        return (f"GPU jobs have their own fee. The total is ${total_cents // 100}.{total_cents % 100:02d}. Confirm it "
-                f"by sending expected_total_cents={total_cents}, or refresh the page and try again.")
-    return None
+    if type(confirmed) is int and confirmed == total_cents:
+        return None
+    total = f"${total_cents // 100}.{total_cents % 100:02d}"
+    if gpu:
+        return (f"GPU jobs have their own fee. The total is {total}. Confirm it by sending "
+                f"expected_total_cents={total_cents}, or refresh the page and try again.", "gpu_total_not_confirmed")
+    return f"The total for this job is now {total}. Refresh the page and check it before you hire.", "total_changed"
 
 
 def gpu_pricing_problem(category, pricing_type):
@@ -13243,10 +13253,10 @@ def _handle_routes(db):
                 409,
             )
         job = db.execute("SELECT * FROM jobs WHERE id = ?", [job_id]).fetchone()
-        problem = gpu_hire_problem(job, body)
+        problem = hire_total_problem(job, body)
         if problem:
             db.rollback()
-            return error_response(problem, 409, code="gpu_total_not_confirmed")
+            return error_response(problem[0], 409, code=problem[1])
 
         # Create order
         try:
